@@ -9,7 +9,31 @@ import sys
 sys.set_int_max_str_digits((2**31)-1)
 version = 10
 
-class LeCustomHash:
+class LeCustomHash: # model1
+    def __init__(self, hid=128):
+        self.hash_int_digest = hid
+        base_p = 26874162980237961996882280910979
+        self.mask = (1 << self.hash_int_digest) - 1
+        p = base_p
+        while p.bit_length() < self.hash_int_digest:
+            p = (p << base_p.bit_length()) | base_p
+        self.p = (p & self.mask) | 1
+    def inthash_onebyte(self, i):
+        x = (1 + self.p * ((i & self.mask) + 1)) & self.mask
+        for _ in range(2):
+            s = self.hash_int_digest >> 1
+            while s > 0:
+                x ^= (x >> s)
+                s >>= 1
+            x = (x * self.p) & self.mask
+        return x
+    def inthash_multibyte(self, il): # 0-255 inputs
+        state = 1
+        for b in il:
+            state = state*(self.inthash_onebyte(state ^ b)+1)
+        return state
+
+class LeCustomHash: # model2
     def __init__(self):
         self.p = 26874162980237961996882280910979
         self.mask = (1 << 128) - 1
@@ -24,7 +48,3 @@ class LeCustomHash:
         for b in il:
             state = state*(self.inthash_onebyte(state ^ b)+1)
         return state
-
-q = LeCustomHash()
-for h in range(-255, 512):
-    print(q.inthash_onebyte(h))
