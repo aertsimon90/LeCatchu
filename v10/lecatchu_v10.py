@@ -48,3 +48,19 @@ class LeCustomHash: # model2
         for b in il:
             state = state*(self.inthash_onebyte(state ^ b)+1)
         return state
+
+class LeCustomHash:
+    def __init__(self):
+        self.p = 2 # hash algo key/prime
+    def intpr_onebyte(self, i): # basic integer algo for one byte (not a hash)
+        return ((self.p+i)*(i+1))
+    def inthd_onebyte(self, i): # basic integer hiding algo for one byte (not a hash)
+        return (self.p+((i+1)*(i+1)))
+    def intpr_mulbyte(self, il): # basic integer algo for multi byte (not a hash)
+        c2=len(il)
+        return sum([c2:=(c2+(((self.p+i)*(i+1))))*2 for i in il])
+    def inthid(self, i): # basic integer shuffle algo
+        n=abs(int(i))or self.p+1;b=max(64,n.bit_length());m=(1<<b)-1;s=(n^(int(str(n)[::-1])<<1)^(n+self.p))&m;o=0
+        for x,c in enumerate(str(n)):
+            h=int(c);r=(h+x)%(b-1)+1;s=((s^((s>>r)|((s<<(b-r))&m)))*((n+h+1)|1))&m;s^=s>>(b//2);o=o*10+(s^(s>>(b//2))^(s>>(b//3)))%10
+        return o
