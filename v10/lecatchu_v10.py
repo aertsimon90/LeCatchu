@@ -55,7 +55,7 @@ class LeCustomHash:
     def intpr_onebyte(self, i): # basic integer algo for one byte (not a hash)
         return ((self.p+i)*(i+1))
     def inthd_onebyte(self, i): # basic integer hiding algo for one byte (not a hash)
-        return (self.p+((i+1)*(i+1)))
+        return (self.p+(i**2))
     def intpr_mulbyte(self, il): # basic integer algo for multi byte (not a hash)
         c2=len(il)
         return sum([c2:=(c2+(((self.p+i)*(i+1))))*2 for i in il])
@@ -64,3 +64,28 @@ class LeCustomHash:
         for x,c in enumerate(str(n)):
             h=int(c);r=(h+x)%(b-1)+1;s=((s^((s>>r)|((s<<(b-r))&m)))*((n+h+1)|1))&m;s^=s>>(b//2);o=o*10+(s^(s>>(b//2))^(s>>(b//3)))%10
         return o
+    def inthid2(self, i):
+        o=2
+        for x,c in enumerate(str(i)):
+            o=(o+((int(c)+1)*x))*2
+        return (o*((o%512)+2))+i
+    def inthid3(self, i):
+        n = abs(int(i)) or self.p + 1
+        b = max(64, n.bit_length())
+        m = (1 << b) - 1
+        o = 2
+        for x, c in enumerate(str(n)):
+            o = (o + ((int(c) + 1) * (x + 1))) * 2
+        s = (n ^ o ^ (n + self.p)) & m
+        for x in range(4):
+            r = ((s + x) % (b - 1)) + 1
+            s = ((s ^ ((s >> r) | ((s << (b - r)) & m))) * ((n + o + x) | 1)) & m
+        return (s ^ n ^ o) & m
+import time
+q=LeCustomHash()
+ts=time.time()
+print(q.inthid(3243243254326243643253425))
+print((time.time()-ts)*1000)
+ts=time.time()
+print(q.inthid2(3243243254326243643253425))
+print((time.time()-ts)*1000)
