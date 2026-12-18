@@ -1,7 +1,7 @@
 # LeCatchu v10
 # LehnCATH5 - Most lightweight and secure engine ever
 # Everything was built from scratch.
-# There are many different paths to reach the very top, but there is only one summit-let there be only one path for you. Let your path be LeCatchu.
+# The summit isn't crowded—there is only one path worthy of it. LeCatchu.
 # COMING SOON.
 
 import sys
