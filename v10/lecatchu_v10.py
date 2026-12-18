@@ -65,10 +65,11 @@ class LeCustomHash:
             h=int(c);r=(h+x)%(b-1)+1;s=((s^((s>>r)|((s<<(b-r))&m)))*((n+h+1)|1))&m;s^=s>>(b//2);o=o*10+(s^(s>>(b//2))^(s>>(b//3)))%10
         return o
     def inthid2(self, i):
+        i2=(i*((i%512)+2))+i
         o=2
-        for x,c in enumerate(str(i)):
+        for x,c in enumerate(str(i2)):
             o=(o+((int(c)+1)*x))*2
-        return (o*((o%512)+2))+i
+        return (o+i)*i2
     def inthid3(self, i):
         n = abs(int(i)) or self.p + 1
         b = max(64, n.bit_length())
@@ -81,11 +82,45 @@ class LeCustomHash:
             r = ((s + x) % (b - 1)) + 1
             s = ((s ^ ((s >> r) | ((s << (b - r)) & m))) * ((n + o + x) | 1)) & m
         return (s ^ n ^ o) & m
-import time
+    def inthid4(self, i):
+        n = abs(int(i)) or self.p + 1
+        b = max(64, n.bit_length())
+        m = (1 << b) - 1
+        half = b >> 1
+        third = b // 3
+        s = (n ^ (n >> 1) ^ (n + self.p)) & m
+        o = 0
+        t = n
+        x = 0
+        while t:
+            h = t % 10
+            t //= 10
+            r = ((h + x) % (b - 1)) + 1
+            s = ((s ^ ((s >> r) | ((s << (b - r)) & m))) * ((n + h + 1) | 1)) & m
+            s ^= s >> half
+            o = o * 10 + (s ^ (s >> half) ^ (s >> third)) % 10
+            x += 1
+        return o
+    def inthid5(self, i):
+        n=abs(int(i))or self.p+1;b=max(64,n.bit_length());m=(1<<b)-1;h2,h3=b>>1,b//3;s=(n^(n>>1)^(n+self.p))&m;o,t,x=0,n,0
+        while t:
+            h=t%10;t//=10;r=(h+x)%(b-1)+1;s=((s^((s>>r)|((s<<(b-r))&m)))*((n+h+1)|1))&m;s^=s>>h2;o=o*10+(s^(s>>h2)^(s>>h3))%10;x+=1
+        return o
 q=LeCustomHash()
+inputhash=1024*1024
+import time
 ts=time.time()
-print(q.inthid(3243243254326243643253425))
+print(q.inthid(inputhash))
 print((time.time()-ts)*1000)
 ts=time.time()
-print(q.inthid2(3243243254326243643253425))
+print(q.inthid2(inputhash))
+print((time.time()-ts)*1000)
+ts=time.time()
+print(q.inthid3(inputhash))
+print((time.time()-ts)*1000)
+ts=time.time()
+print(q.inthid4(inputhash))
+print((time.time()-ts)*1000)
+ts=time.time()
+print(q.inthid5(inputhash))
 print((time.time()-ts)*1000)
