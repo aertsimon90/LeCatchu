@@ -23,5 +23,5 @@ class LeCustomHash:
     def inthide(self, i): # integer algo hiding
         n=abs(int(i))or self.p+1;b=max(64,n.bit_length());m=(1<<b)-1;h2,h3=b>>1,b//3;s=(n^(n>>1)^(n+self.p))&m;o,t,x=0,n,0
         while t:
-            h=t%10;t//=10;r=(h+x)%(b-1)+1;s=((s^((s>>r)|((s<<(b-r))&m)))*((n+h+1)|1))&m;s^=s>>h2;o=o*10+(s^(s>>h2)^(s>>h3))%10;x+=1
+            h=t%10;t//=10;r=(h+x)%(b-1)+1;s=((s^((s>>r)|((s<<(b-r))&m)))*((n+h+1)|1))&m;s^=s>>h2;d=(s^(s>>h2)^(s>>h3))%10;o=o*10+(d if x else d%9+1);x+=1
         return o
