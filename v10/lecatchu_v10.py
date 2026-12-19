@@ -83,101 +83,101 @@ class LeCustomHash:
             muld=self.mixstate(muld,i*self.c+1)
             out[i]=(muld+(muld>>self.s1)+(muld>>self.s2)+(muld>>self.s3))%256
         return bytes(out)
+
+import hashlib
 import math
 import random
-import time
 from collections import Counter
 
-def deep_audit_all_tiers(masksteps=90,digest_size=32,process_looping=1):
+def multi_run_compare(masksteps=90,digest_size=32,process_looping=1,N=15_000,runs=5):
     q=LeCustomHash(masksteps=masksteps)
-    tiers=[
-        ("low",lambda d,ds=digest_size:q.bytes_hash_low(d,ds,process_looping)),
-        ("medium",lambda d,ds=digest_size:q.bytes_hash_medium(d,ds,process_looping)),
-        ("high",lambda d,ds=digest_size:q.bytes_hash_high(d,ds,process_looping)),
-        ("highx",lambda d,ds=digest_size:q.bytes_hash_highx(d,ds,process_looping)),
+    algos=[
+        ("LeC low",lambda d:q.bytes_hash_low(d,digest_size,process_looping)),
+        ("LeC medium",lambda d:q.bytes_hash_medium(d,digest_size,process_looping)),
+        ("LeC high",lambda d:q.bytes_hash_high(d,digest_size,process_looping)),
+        ("LeC highx",lambda d:q.bytes_hash_highx(d,digest_size,process_looping)),
+        ("MD5 (16B)",lambda d:hashlib.md5(d).digest()),
+        ("SHA-1 (20B)",lambda d:hashlib.sha1(d).digest()),
+        ("SHA-256",lambda d:hashlib.sha256(d).digest()),
+        ("SHA3-256",lambda d:hashlib.sha3_256(d).digest()),
+        ("BLAKE2b-256",lambda d:hashlib.blake2b(d,digest_size=digest_size).digest()),
     ]
+    exp_3b=(N*(N-1))/(2*(256**3))
+    print("="*102)
+    print(f"LeCatchu v{version} | ÇOKLU TEST ORTALAMASI (runs={runs}, her turda N={N:,}, masksteps={masksteps}, loop={process_looping})")
+    print("="*102)
+    print(f"{'Algoritma':<12} | {'Çak.':<4} | {'24b Ort.':<9} | {'SAC Ort%':<8} | {'SAC Min-Max%':<14} | {'Entropi Ort.':<12} | {'Chi2 Ort.':<9} | {'Bias%':<6}")
+    print("-"*102)
 
-    print("="*96)
-    print(f"LeCatchu v{version} | KAPSAMLI DERİN DENETİM (masksteps={masksteps}, size={digest_size}, loop={process_looping})")
-    print("="*96)
+    for name,fn in algos:
+        sample_len=len(fn(b"x"))
+        total_col=0
+        col3_list,sac_list,ent_list,chi_list,bias_list=[],[],[],[],[]
+        g_min,g_max=100.0,0.0
 
-    # Hazır test verileri
-    rng=random.Random(2026)
-    big_data=rng.randbytes(100_000) # 100 KB tek dosya
-    zero_msgs=[b"\x00"*k for k in range(1,101)]
-    ff_msgs=[b"\xff"*k for k in range(1,101)]
-    sac_pairs=[]
-    for _ in range(1_000):
-        b=bytearray(rng.randbytes(32))
-        m=bytearray(b)
-        m[rng.randint(0,31)]^=1<<(rng.randint(0,7))
-        sac_pairs.append((bytes(b),bytes(m)))
+        for r in range(runs):
+            rng=random.Random(1000+r*77)
+            seen_full,seen_3b=set(),set()
+            col_full=col_3b=0
+            counts=Counter()
+            ones=total_bits=0
 
-    print(f"{'Profil':<7} | {'100KB (ms)':<10} | {'SAC Ort%':<8} | {'SAC Min-Max%':<14} | {'Sıfır/FF Çak.':<13} | {'Size32≠33%':<10} | {'OtoKor.':<7} | {'Bias':<6}")
-    print("-"*96)
+            for i in range(N):
+                h=fn(f"r{r}_bench_{i}".encode())
+                if h in seen_full:col_full+=1
+                else:seen_full.add(h)
+                p3=h[:3]
+                if p3 in seen_3b:col_3b+=1
+                else:seen_3b.add(p3)
+                counts.update(h)
+                ones+=sum(x.bit_count() for x in h)
+                total_bits+=sample_len*8
 
-    for name,fn in tiers:
-        # 1. Büyük dosya (100 KB) hızı
-        t0=time.perf_counter()
-        _hbig=fn(big_data)
-        dt_100k=(time.perf_counter()-t0)*1000
+            total_col+=col_full
+            col3_list.append(col_3b)
+            total_bytes=N*sample_len
+            ent_list.append(-sum((c/total_bytes)*math.log2(c/total_bytes) for c in counts.values()))
+            exp_b=total_bytes/256
+            chi_list.append(sum(((counts.get(k,0)-exp_b)**2)/exp_b for k in range(256)))
+            bias_list.append(abs((ones/total_bits)*100-50.0))
 
-        # 2. Katı Çığ Etkisi (SAC): ortalama + en kötü sapmalar
-        ratios=[]
-        for a,b in sac_pairs:
-            h1,h2=fn(a),fn(b)
-            diff=sum((x^y).bit_count() for x,y in zip(h1,h2))
-            ratios.append((diff/(digest_size*8))*100)
-        sac_avg=sum(ratios)/len(ratios)
-        sac_min,sac_max=min(ratios),max(ratios)
+            for _ in range(500):
+                b=bytearray(rng.randbytes(32))
+                m=bytearray(b)
+                m[rng.randint(0,31)]^=1<<(rng.randint(0,7))
+                h1,h2=fn(bytes(b)),fn(bytes(m))
+                ratio=(sum((x^y).bit_count() for x,y in zip(h1,h2))/(sample_len*8))*100
+                sac_list.append(ratio)
+                if ratio<g_min:g_min=ratio
+                if ratio>g_max:g_max=ratio
 
-        # 3. Düşük entropili girdi testi (\x00*k ve \xff*k)
-        low_ent_hashes=[fn(m) for m in zero_msgs]+[fn(m) for m in ff_msgs]
-        low_ent_col=len(low_ent_hashes)-len(set(low_ent_hashes))
+        avg_3b=sum(col3_list)/runs
+        avg_sac=sum(sac_list)/len(sac_list)
+        avg_ent=sum(ent_list)/runs
+        avg_chi=sum(chi_list)/runs
+        avg_bias=sum(bias_list)/runs
+        print(f"{name:<12} | {total_col:>4} | {avg_3b:>4.1f}/{exp_3b:<4.1f} | {avg_sac:>7.3f}% | {g_min:5.1f}%-{g_max:5.1f}% | {avg_ent:>12.6f} | {avg_chi:>9.1f} | {avg_bias:>5.3f}%")
 
-        # 4. Domain Separation: digest_size=32 vs digest_size=33 ilk 32 byte farkı
-        # (İdeal: ~%50.0 farklı bit -> eski hashin uzantısı değil tamamen yeni özet)
-        ds_diffs=[]
-        for i in range(200):
-            msg=f"domain_{i}".encode()
-            h32=fn(msg,32)
-            h33=fn(msg,33)[:32]
-            diff=sum((x^y).bit_count() for x,y in zip(h32,h33))
-            ds_diffs.append((diff/256)*100)
-        ds_avg=sum(ds_diffs)/len(ds_diffs)
+    print("="*102)
+    print(f"İdeal -> Çak: 0 | 24b Ort: ~{exp_3b:.1f} | SAC Ort: ~50.000% | Entropi: ~8.000000 | Chi2 Ort: ~255 | Bias: ~0.000%")
 
-        # 5. Ardışık byte otokorelasyonu ve bit bias (2.000 rastgele özet)
-        eq_adj=0
-        total_adj=0
-        ones=0
-        total_bits=0
-        for i in range(2_000):
-            h=fn(f"cor_{i}_{i*7}".encode())
-            ones+=sum(x.bit_count() for x in h)
-            total_bits+=len(h)*8
-            for x,y in zip(h,h[1:]):
-                total_adj+=1
-                if x==y:eq_adj+=1
-        corr_pct=(eq_adj/total_adj)*100 # İdeal: ~%0.391
-        bias_pct=abs((ones/total_bits)*100-50.0) # İdeal: ~0.00%
+multi_run_compare(masksteps=90,digest_size=32,process_looping=1,N=15_000,runs=5)
 
-        print(f"{name:<7} | {dt_100k:>10.2f} | {sac_avg:>7.2f}% | {sac_min:5.1f}%-{sac_max:5.1f}% | {low_ent_col:>13} | {ds_avg:>9.2f}% | {corr_pct:>6.3f}% | {bias_pct:>5.2f}%")
+"""======================================================================================================
+LeCatchu v10 | ÇOKLU TEST ORTALAMASI (runs=5, her turda N=15,000, masksteps=90, loop=1)
+======================================================================================================
+Algoritma    | Çak. | 24b Ort.  | SAC Ort% | SAC Min-Max%   | Entropi Ort. | Chi2 Ort. | Bias% 
+------------------------------------------------------------------------------------------------------
+LeC low      |    0 |  6.4/6.7  |  50.016% |  40.2%- 59.4% |     7.999632 |     244.8 | 0.011%
+LeC medium   |    0 |  6.8/6.7  |  50.113% |  40.2%- 62.5% |     7.999609 |     260.0 | 0.011%
+LeC high     |    0 |  5.8/6.7  |  49.964% |  39.5%- 61.3% |     7.999614 |     256.7 | 0.016%
+LeC highx    |    0 |  3.8/6.7  |  49.917% |  41.4%- 60.9% |     7.999628 |     247.4 | 0.025%
+MD5 (16B)    |    0 |  6.4/6.7  |  50.207% |  34.4%- 66.4% |     7.999244 |     251.7 | 0.021%
+SHA-1 (20B)  |    0 |  7.2/6.7  |  50.064% |  35.0%- 63.7% |     7.999387 |     254.5 | 0.025%
+SHA-256      |    0 |  7.2/6.7  |  49.965% |  35.5%- 62.1% |     7.999649 |     233.2 | 0.020%
+SHA3-256     |    0 |  6.6/6.7  |  49.949% |  37.9%- 60.5% |     7.999620 |     252.5 | 0.020%
+BLAKE2b-256  |    0 |  8.0/6.7  |  49.967% |  39.8%- 62.5% |     7.999613 |     257.4 | 0.017%
+======================================================================================================
+İdeal -> Çak: 0 | 24b Ort: ~6.7 | SAC Ort: ~50.000% | Entropi: ~8.000000 | Chi2 Ort: ~255 | Bias: ~0.000%
 
-    print("="*96)
-    print("İdeal -> SAC Ort: ~50% | Min-Max: ~38%-62% | Sıfır/FF: 0 | Size32≠33: ~50% | OtoKor: ~0.391% | Bias: ~0.00%")
-
-deep_audit_all_tiers(masksteps=90,digest_size=32,process_looping=1)
-
-"""
-================================================================================================
-LeCatchu v10 | KAPSAMLI DERİN DENETİM (masksteps=90, size=32, loop=1)
-================================================================================================
-Profil  | 100KB (ms) | SAC Ort% | SAC Min-Max%   | Sıfır/FF Çak. | Size32≠33% | OtoKor. | Bias  
-------------------------------------------------------------------------------------------------
-low     |      57.80 |   49.87% |  40.2%- 62.1% |             0 |     49.67% |  0.377% |  0.14%
-medium  |      56.96 |   49.97% |  40.2%- 62.1% |             0 |     49.90% |  0.374% |  0.03%
-high    |      56.06 |   50.14% |  39.5%- 64.5% |             0 |     50.06% |  0.315% |  0.03%
-highx   |      68.58 |   49.96% |  40.2%- 59.8% |             0 |     50.11% |  0.374% |  0.04%
-================================================================================================
-İdeal -> SAC Ort: ~50% | Min-Max: ~38%-62% | Sıfır/FF: 0 | Size32≠33: ~50% | OtoKor: ~0.391% | Bias: ~0.00%
-"""
+Not: Hepsi tokat manyağı oldu."""
