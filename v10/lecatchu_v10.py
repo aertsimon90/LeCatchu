@@ -27,11 +27,11 @@ class LeCustomHash:
         for i in il:
             c2 = (c2 * 31 + (self.p + i) * (i + 1) * self.c + i) % self.intr
         return c2
-    def intpr_mulbyte_noloop(self, il): # integer algo for multi byte (not a hash but must be a hash with looping usage)
+    def intpr_mulbyte_noloop(self, il): # integer algo for multi byte (not a hash but must be a hash with looping usage) (created by human btw)
         x=self.intpr_mulbyte(il)
         i2 = int(str(x)[::-1])
         return ((self.p+i2)*(i2+1)*self.c+i2+sum(il))%self.intr
-    def inthide(self, i): # integer algo hiding
+    def inthide(self, i): # integer algo hiding (so weak hash) (created by ai btw)
         n=abs(int(i))or self.p+1;b=max(64,n.bit_length());m=(1<<b)-1;h2,h3=b>>1,b//3;s=(n^(n>>1)^(n+self.p))&m;o,t,x=0,n,0
         while t:
             h=t%10;t//=10;r=(h+x)%(b-1)+1;s=((s^((s>>r)|((s<<(b-r))&m)))*((n+h+1)|1))&m;s^=s>>h2;d=(s^(s>>h2)^(s>>h3))%10;o=o*10+(d if x else d%9+1);x+=1
@@ -185,12 +185,12 @@ LeCatchu v10 | TAM MOTOR DENETİMİ (masksteps=90, tur=6)
 =================================================================
 
 [1] intpr_onebyte_noloop (6 tur)
-    Hız / Çakışma (20k) : 37,162 hash/sn (0.54 sn) | 0 çakışma
+    Hız / Çakışma (20k) : 37,094 hash/sn (0.54 sn) | 0 çakışma
     Çığ Etkisi (+1)     : %90.13 (İdeal: ~%90.0)
     Son hane (5k)       : {'0': 502, '1': 491, '2': 496, '3': 510, '4': 490, '5': 510, '6': 519, '7': 524, '8': 493, '9': 465}
 
 [2] intpr_mulbyte_noloop (Tek Tur)
-    Hız / Çakışma (20k) : 63,014 hash/sn (0.32 sn) | 0 çakışma
+    Hız / Çakışma (20k) : 66,521 hash/sn (0.30 sn) | 0 çakışma
     Çığ Etkisi (1 byte) : %90.24 (İdeal: ~%90.0)
     Permütasyon / Sıfır : 0/5,000 çakışma | 50/50 benzersiz ([0]*k)
     İlk hane (5k)       : {'0': 478, '1': 517, '2': 510, '3': 493, '4': 488, '5': 519, '6': 509, '7': 491, '8': 513, '9': 482}
@@ -198,12 +198,12 @@ LeCatchu v10 | TAM MOTOR DENETİMİ (masksteps=90, tur=6)
     Son hane (5k)       : {'0': 501, '1': 498, '2': 501, '3': 499, '4': 496, '5': 493, '6': 495, '7': 510, '8': 507, '9': 500}
 
 [3] inthide (Tek Başına)
-    Hız / Çakışma (5k)  : 282,291 hash/sn (0.02 sn) | 1174 çakışma
+    Hız / Çakışma (5k)  : 255,978 hash/sn (0.02 sn) | 1174 çakışma
     Çığ Etkisi (+1)     : %39.83 (İdeal: ~%90.0)
     Farklı çıktı uzunluğu (10^1..10^20): 20 (20 ise girdi boyu sızıyor)
 
 [4] TAM ZİNCİR (mulbyte_noloop -> 6x onebyte_noloop -> inthide)
-    Hız / Çakışma (5k)  : 6,781 hash/sn (0.74 sn) | 0 çakışma
+    Hız / Çakışma (5k)  : 6,748 hash/sn (0.74 sn) | 0 çakışma
     Çığ Etkisi (1 byte) : %89.87 (İdeal: ~%90.0)
     Sıfır Padding Testi : 30/30 benzersiz çıktı
     İlk hane (5k)       : {'0': 504, '1': 943, '2': 447, '3': 457, '4': 430, '5': 460, '6': 447, '7': 445, '8': 438, '9': 429}
