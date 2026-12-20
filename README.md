@@ -2,7 +2,7 @@
 
 <img src="images/logo_lecatchu.png" alt="LeCatchu" width="400">
 
-<br><br>
+<br>
 
 **The most lightweight and powerful cryptography engine ever built.**
 
