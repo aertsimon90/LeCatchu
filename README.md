@@ -1,20 +1,13 @@
-<div align="center">
+<p align="center">
+  <img src="images/lecatchu_how_strong_are_you.png" alt="LeCatchu. The most lightweight and powerful cryptography engine ever built." width="100%">
+</p>
 
-<img src="images/logo_lecatchu.png" alt="LeCatchu" width="400">
-
-<br>
-
-**The most lightweight and powerful cryptography engine ever built.**
-
-<sub>v10 &nbsp;·&nbsp; In development &nbsp;·&nbsp; Evidence first</sub>
-
-<br>
-
-[Status](#status) &nbsp;&nbsp;/&nbsp;&nbsp; [Core](#core-lehncath5) &nbsp;&nbsp;/&nbsp;&nbsp; [History](#history) &nbsp;&nbsp;/&nbsp;&nbsp; [Legacy](#legacy)
-
-</div>
-
-<br>
+<p align="center">
+  <a href="#status">Status</a> &nbsp;/&nbsp;
+  <a href="#core-lehncath5">Core</a> &nbsp;/&nbsp;
+  <a href="#history">History</a> &nbsp;/&nbsp;
+  <a href="#legacy">Legacy</a>
+</p>
 
 ---
 
@@ -29,55 +22,41 @@ Nothing is announced before it can be measured.
 
 ## Core: LehnCATH5
 
-<table>
-<tr>
-<td width="40%" align="center" valign="middle">
-  <img src="images/logo_lehncath5.png" alt="LehnCATH5" width="300">
-</td>
-<td width="60%" valign="middle">
-
 The construction at the heart of v10.
 
 - **Independent.** Built from the ground up. It inherits nothing from prior generations.
 - **Parameter-driven.** Every behavior is defined by parameters, not by fixed assumptions.
 - **Singular in design.** One coherent architecture, with no layers added for show.
 
-</td>
-</tr>
-</table>
-
 ---
 
 ## History
 
-Versions v0.5 through v9 have been removed from the active tree.
+Earlier versions have been retired from the active tree.
 
 Their development path is documented in full, including every design flaw
-and structural limitation we found along the way:
+and structural limitation found along the way:
 
-**[LeCatchu Evolution](LeCatchu_Evolution.md)**
+**[LeCatchu Evolution](LeCatchu_Evolution.html)**
 
-All original test logs, measurement data and archived proof files
-remain available inside that report.
+The original test logs and measurement data are archived in
+**[LeCatchu_Evolution_TESTS.zip](LeCatchu_Evolution_TESTS.zip)**.
 
 ---
 
 ## Legacy
 
-Earlier models are still available for those who need them:
+Earlier models remain available for those who still need them:
 
 **[old_files.zip](old_files.zip)**
 
 ---
 
-<div align="center">
+<p align="center">
+  <img src="images/lecatchu_perfect_flower.png" alt="LeCatchu" width="720">
+</p>
 
-<img src="images/lecatchu_perfect_flower.png" alt="LeCatchu" width="1025">
-
-<br><br>
-
-<sub>LeCatchu v10 &nbsp;·&nbsp; LehnCATH5</sub>
-<br>
-<sub><b>Evidence first.</b></sub>
-
-</div>
+<p align="center">
+  <sub>LeCatchu v10 &nbsp;·&nbsp; LehnCATH5</sub><br>
+  <sub><b>Evidence first.</b></sub>
+</p>
