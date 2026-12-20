@@ -7,9 +7,7 @@
 
 **LeCatchu**
 
-A pure cryptographic engine.  
-No external dependencies.  
-Full control retained by the implementer.
+Most lightweight and powerful cryptography engine ever.
 
 </td>
 </tr>
@@ -29,10 +27,6 @@ Full control retained by the implementer.
 
 Completely independent construction.  
 Fully parameter-driven.  
-No performance compromise.
-
-This release will not rely on assertion.  
-It will rely on evidence.
 
 </td>
 </tr>
@@ -73,7 +67,7 @@ Those who still require the previous models may obtain them from:
 ---
 
 <p align="center">
-  <img src="images/lecatchu_perfect_flower.png" alt="LeCatchu" width="180">
+  <img src="images/lecatchu_perfect_flower.png" alt="LeCatchu" width="1025">
 </p>
 
 <p align="center">
