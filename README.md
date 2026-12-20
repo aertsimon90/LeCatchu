@@ -22,11 +22,10 @@ Most lightweight and powerful cryptography engine ever.
 </td>
 <td width="55%" valign="middle">
 
-**LehnCATH5 Architecture**  
-**Version 10 — In Development**
+**LehnCATH5**
 
 Completely independent construction.  
-Fully parameter-driven.  
+Fully parameter-driven. Masterpiece architecture.
 
 </td>
 </tr>
