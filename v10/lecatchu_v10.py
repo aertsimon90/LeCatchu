@@ -4,16 +4,30 @@
 # The summit isn't crowded—there is only one path worthy of it. LeCatchu.
 # COMING SOON.
 
+# NOTE / PORTING GUIDE (LeCatchu v10 - LehnCATH5)
+# Best BigInt backend for cross-language ports:
+# - Fixed-width limb arrays (u64 limbs: u256 [4], u512 [8]) with mod 2^N wraparound (zero division/modulo cost).
+# - C/C++/Rust: __uint128_t carry chains or MSVC _umul128; avoid string/decimal folding (use byte/word bswap/bitrev).
+# - Optimization & speed: inline mul/add, hoist constants (p, c, shifts), avoid per-call heap allocs, release GIL only with non-Python allocs.
+
+# NOTE / PERSPECTIVE (LeCatchu v10 - LehnCATH5):
+# Designed not merely as a rigid cryptographic standard, but as a customizable, evolvable cryptography
+# and mixing engine—built from zero dependencies as an artistic craft with mathematical intent.
+# Do not mistake being non-standard for being inherently insecure; standards reflect historical consensus
+# and institutional adoption, whereas novel architectures earn evaluation on their own mechanics, telemetry,
+# and resistance to analysis. Read the system first, understand its parameters and trade-offs, and avoid
+# knee-jerk judgment before testing it on its own terms.
+
 import sys
 
 sys.set_int_max_str_digits((2**31)-1)
 version = 10
 
 class LeCustomHash:
-    def __init__(self, masksteps=90):
+    def __init__(self, masksteps=80):
         self.masksteps = masksteps
         self.p = 26874162980237961996882280910979 # hash algo key (not a prime)
-        self.intr = 10**masksteps # integer steps count. (for hash security and speed) (high=security,low=fast)
+        self.intr = pow(10, masksteps) # integer steps count. (for hash security and speed) (high=security,low=fast)
         while self.p < self.intr:
             self.p = (self.p * self.p) | 1 # odd
         self.c = 6364136223846793007
@@ -21,9 +35,9 @@ class LeCustomHash:
         self.s1=max(1,bits//4)
         self.s2=max(1,bits//2)
         self.s3=max(1,(bits*3)//4)
-    def change_masksteps(self, masksteps=90):
+    def change_masksteps(self, masksteps=80):
         self.masksteps = masksteps
-        self.intr = 10**masksteps # integer steps count. (for hash security and speed) (high=security,low=fast)
+        self.intr = pow(10, masksteps) # integer digits count. (for hash security, key space and speed) (high=security,low=fast)
         while self.p < self.intr:
             self.p = (self.p * self.p) | 1 # odd
         bits=self.intr.bit_length()
@@ -34,7 +48,7 @@ class LeCustomHash:
         return ((self.p * (i + 1) + i * 3) * self.c + i) % self.intr
     def intpr_onebyte_fold(self, i): # integer algo for one byte (not a hash but must be a hash with looping usage)
         x = (self.p * (i + 1) + i * 3) * self.c + i
-        i2 = int(str(x).zfill(self.masksteps)[::-1])
+        i2 = int(str(x)[::-1]) # data diffusion (not a security, just for balance)
         return ((self.p + i2) * (i2 + 1) * self.c + i2 + i) % self.intr
     def intpr_mulbyte(self, il): # basic integer algo for multi byte (not a hash)
         c2 = len(il)
@@ -43,13 +57,13 @@ class LeCustomHash:
         return c2
     def intpr_mulbyte_fold(self, il): # integer algo for multi byte (not a hash but must be a hash with looping usage) (created by human btw)
         x = self.intpr_mulbyte(il)
-        i2 = int(str(x).zfill(self.masksteps)[::-1])
+        i2 = int(str(x)[::-1]) # data diffusion (not a security, just for balance)
         return ((self.p + i2) * (i2 + 1) * self.c + i2 + sum(il)) % self.intr
     def mixstate(self,state,salt=0):
         s=(state+salt)%self.intr
         s=((s+(s>>self.s1))*self.c+salt)%self.intr
         return ((s+(s>>self.s2))*self.p)%self.intr
-    def process(self,bytes_target,digest_size=32,pl=1,ff=True,pl_deep=True,gen_deep=True,gen_deep_fold=False): 
+    def process(self,bytes_target,digest_size=32,pl=1,ff=True,pl_deep=True,gen_deep=True,gen_deep_fold=False): # bytes to bytes hashing
         """
         pl=process loop(extra hardened key)
         ff=feed forwad hashing (recommended lecatchu standart)
@@ -93,7 +107,7 @@ class LeCustomHash:
         return obj
 
 class LeCustomHash_StreamObject_OneByte:
-    def __init__(self, selfengine, digest_size=32, pl=1, ff=True, pl_deep=True, gen_deep=True, gen_deep_fold=False, byteshash=None, name="lecatchu-custom-hash"):
+    def __init__(self, selfengine, digest_size=32, pl=1, ff=True, pl_deep=True, gen_deep=True, gen_deep_fold=False, byteshash=None, name="lecatchu-custom-hash-onebyte"):
         self.engine = selfengine
         self.digest_size = digest_size
         self.pl=pl
@@ -121,7 +135,7 @@ class LeCustomHash_StreamObject_OneByte:
         self.reset()
 
 class LeCustomHash_StreamObject_MultiByte:
-    def __init__(self,selfengine,digest_size=32,pl=1,ff=True,pl_deep=True,gen_deep=True,gen_deep_fold=False,block_size=64,hashmind=None,name="lecatchu-custom-hash"):
+    def __init__(self,selfengine,digest_size=32,pl=1,ff=True,pl_deep=True,gen_deep=True,gen_deep_fold=False,block_size=64,hashmind=None,name="lecatchu-custom-hash-multibyte"):
         self.engine=selfengine
         self.digest_size=digest_size
         self.pl=pl
@@ -143,7 +157,7 @@ class LeCustomHash_StreamObject_MultiByte:
         if not bytes_target:
             return
         self.curbytes+=bytes_target
-        self.update_hashmind()
+        self.update_hashmind() 
     def digest(self):
         return self.digest_output
     def hexdigest(self):
