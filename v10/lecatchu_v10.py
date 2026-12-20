@@ -21,6 +21,15 @@ class LeCustomHash:
         self.s1=max(1,bits//4)
         self.s2=max(1,bits//2)
         self.s3=max(1,(bits*3)//4)
+    def change_masksteps(self, masksteps=90):
+        self.masksteps = masksteps
+        self.intr = 10**masksteps # integer steps count. (for hash security and speed) (high=security,low=fast)
+        while self.p < self.intr:
+            self.p = (self.p * self.p) | 1 # odd
+        bits=self.intr.bit_length()
+        self.s1=max(1,bits//4)
+        self.s2=max(1,bits//2)
+        self.s3=max(1,(bits*3)//4)
     def intpr_onebyte(self, i): # basic integer algo for one byte (not a hash)
         return ((self.p * (i + 1) + i * 3) * self.c + i) % self.intr
     def intpr_onebyte_fold(self, i): # integer algo for one byte (not a hash but must be a hash with looping usage)
@@ -40,7 +49,7 @@ class LeCustomHash:
         s=(state+salt)%self.intr
         s=((s+(s>>self.s1))*self.c+salt)%self.intr
         return ((s+(s>>self.s2))*self.p)%self.intr
-    def bytes_hash_best(self,bytes_target,digest_size=32,pl=1,ff=True,pl_deep=True,gen_deep=True,gen_deep_fold=False): 
+    def process(self,bytes_target,digest_size=32,pl=1,ff=True,pl_deep=True,gen_deep=True,gen_deep_fold=False): 
         """
         pl=process loop(extra hardened key)
         ff=feed forwad hashing (recommended lecatchu standart)
@@ -74,106 +83,79 @@ class LeCustomHash:
                 value=self.mixstate(value,i*self.c+1+valuef)
                 out[i]=(value+(value>>self.s1)+(value>>self.s2)+(value>>self.s3))%256
         return bytes(out)
+    def process_stream(self,bytes_target=b"",digest_size=32,pl=1,ff=True,pl_deep=True,gen_deep=True,gen_deep_fold=False): 
+        obj = LeCustomHash_StreamObject_OneByte(self,digest_size=digest_size,pl=pl,ff=ff,pl_deep=pl_deep,gen_deep=gen_deep,gen_deep_fold=gen_deep_fold)
+        obj.update(bytes_target)
+        return obj
+    def process_stream_block(self,bytes_target=b"",digest_size=32,pl=1,ff=True,pl_deep=True,gen_deep=True,gen_deep_fold=False,block_size=64): 
+        obj = LeCustomHash_StreamObject_MultiByte(self,digest_size=digest_size,pl=pl,ff=ff,pl_deep=pl_deep,gen_deep=gen_deep,gen_deep_fold=gen_deep_fold,block_size=block_size)
+        obj.update(bytes_target)
+        return obj
 
-import hashlib
-import math
-import random
-import time
-from collections import Counter
+class LeCustomHash_StreamObject_OneByte:
+    def __init__(self, selfengine, digest_size=32, pl=1, ff=True, pl_deep=True, gen_deep=True, gen_deep_fold=False, byteshash=None, name="lecatchu-custom-hash"):
+        self.engine = selfengine
+        self.digest_size = digest_size
+        self.pl=pl
+        self.ff=ff
+        self.pl_deep=pl_deep
+        self.gen_deep=gen_deep
+        self.gen_deep_fold=gen_deep_fold
+        self.byteshash=self.engine.process([0],digest_size=self.digest_size,pl=self.pl,ff=self.ff,pl_deep=self.pl_deep,gen_deep=self.gen_deep,gen_deep_fold=self.gen_deep_fold) if byteshash is None else byteshash
+        self.name = name
+    def update(self, bytes_target):
+        if not bytes_target:
+            return
+        for h in bytes_target:
+            self.byteshash=self.engine.process(self.byteshash+bytes([h]),digest_size=self.digest_size,pl=self.pl,ff=self.ff,pl_deep=self.pl_deep,gen_deep=self.gen_deep,gen_deep_fold=self.gen_deep_fold)
+    def digest(self):
+        return self.byteshash
+    def hexdigest(self):
+        return self.byteshash.hex()
+    def copy(self):
+        obj = LeCustomHash_StreamObject_OneByte(self.engine,digest_size=self.digest_size,pl=self.pl,ff=self.ff,pl_deep=self.pl_deep,gen_deep=self.gen_deep,gen_deep_fold=self.gen_deep_fold,byteshash=self.byteshash,name=self.name)
+        return obj
+    def reset(self):
+        self.byteshash=self.engine.process([0],digest_size=self.digest_size,pl=self.pl,ff=self.ff,pl_deep=self.pl_deep,gen_deep=self.gen_deep,gen_deep_fold=self.gen_deep_fold)
+    def clear(self):
+        self.reset()
 
-def test_bytes_hash_best(masksteps=90, digest_size=32, N=5000, runs=3, sac_samples=300):
-    q = LeCustomHash(masksteps=masksteps)
-
-    # (Etiket, pl, ff, pl_deep, gen_deep, gen_deep_fold)
-    configs = [
-        ("Hızlı (pl=1, salt+ff)",   1, True,  False, False, False),
-        ("Dengeli (pl=2, salt+ff)", 2, True,  False, False, False),
-        ("Orta (gen_deep, no fold)",1, True,  True,  True,  False),
-        ("Orta+ (pl=2, no fold)",   2, True,  True,  True,  False),
-        ("Ağır (fold, ff=True)",    1, True,  True,  True,  True),
-        ("Maks (pl=2, fold, ff)",   2, True,  True,  True,  True),
-        ("Ağır (ff=False)",         1, False, True,  True,  True),
-    ]
-
-    algos = [
-        (label, lambda d, pl=pl, ff=ff, pld=pld, gd=gd, gdf=gdf:
-            q.bytes_hash_best(d, digest_size=digest_size, pl=pl, ff=ff, pl_deep=pld, gen_deep=gd, gen_deep_fold=gdf))
-        for label, pl, ff, pld, gd, gdf in configs
-    ]
-    # Referans olarak SHA-256
-    algos.append(("SHA-256 (Ref)", lambda d: hashlib.sha256(d).digest()))
-
-    exp_3b = (N * (N - 1)) / (2 * (256 ** 3))
-    print("=" * 120)
-    print(f"LeCatchu v{version} | bytes_hash_best TESTİ (runs={runs}, N={N:,}, masksteps={masksteps}, digest={digest_size}B)")
-    print("=" * 120)
-    print(f"{'Ayar':<26} | {'Hız (h/s)':<9} | {'Çak.':<4} | {'24b Ort.':<9} | {'SAC Ort%':<8} | {'SAC Min-Max%':<14} | {'Entropi':<9} | {'Chi2':<6} | {'Bias%':<6}")
-    print("-" * 120)
-
-    for label, fn in algos:
-        sample_len = len(fn(b"x"))
-
-        # Hız ölçümü
-        speed_data = [f"speed_{i}".encode() for i in range(2000)]
-        t0 = time.perf_counter()
-        for d in speed_data:
-            fn(d)
-        hps = len(speed_data) / (time.perf_counter() - t0)
-
-        total_col = 0
-        col3_list, sac_list, ent_list, chi_list, bias_list = [], [], [], [], []
-        g_min, g_max = 100.0, 0.0
-
-        for r in range(runs):
-            rng = random.Random(1000 + r * 77)
-            seen_full, seen_3b = set(), set()
-            col_full = col_3b = 0
-            counts = Counter()
-            ones = total_bits = 0
-
-            for i in range(N):
-                h = fn(f"r{r}_bench_{i}".encode())
-                if h in seen_full:
-                    col_full += 1
-                else:
-                    seen_full.add(h)
-                p3 = h[:3]
-                if p3 in seen_3b:
-                    col_3b += 1
-                else:
-                    seen_3b.add(p3)
-                counts.update(h)
-                ones += sum(x.bit_count() for x in h)
-                total_bits += sample_len * 8
-
-            total_col += col_full
-            col3_list.append(col_3b)
-            total_bytes = N * sample_len
-            ent_list.append(-sum((c / total_bytes) * math.log2(c / total_bytes) for c in counts.values()))
-            exp_b = total_bytes / 256
-            chi_list.append(sum(((counts.get(k, 0) - exp_b) ** 2) / exp_b for k in range(256)))
-            bias_list.append(abs((ones / total_bits) * 100 - 50.0))
-
-            for _ in range(sac_samples):
-                b = bytearray(rng.randbytes(32))
-                m = bytearray(b)
-                m[rng.randint(0, 31)] ^= 1 << (rng.randint(0, 7))
-                h1, h2 = fn(bytes(b)), fn(bytes(m))
-                ratio = (sum((x ^ y).bit_count() for x, y in zip(h1, h2)) / (sample_len * 8)) * 100
-                sac_list.append(ratio)
-                if ratio < g_min: g_min = ratio
-                if ratio > g_max: g_max = ratio
-
-        avg_3b = sum(col3_list) / runs
-        avg_sac = sum(sac_list) / len(sac_list)
-        avg_ent = sum(ent_list) / runs
-        avg_chi = sum(chi_list) / runs
-        avg_bias = sum(bias_list) / runs
-
-        print(f"{label:<26} | {hps:>9,.1f} | {total_col:>4} | {avg_3b:>4.1f}/{exp_3b:<4.1f} | {avg_sac:>7.3f}% | {g_min:5.1f}%-{g_max:5.1f}% | {avg_ent:>9.6f} | {avg_chi:>6.1f} | {avg_bias:>5.3f}%")
-
-    print("=" * 120)
-    print(f"İdeal -> Çak: 0 | 24b Ort: ~{exp_3b:.2f} | SAC Ort: ~50.000% | Entropi: ~8.000000 | Chi2: ~255 | Bias: ~0.000%")
-
-# Çalıştır:
-test_bytes_hash_best(masksteps=90, digest_size=32, N=5000, runs=3, sac_samples=300)
+class LeCustomHash_StreamObject_MultiByte:
+    def __init__(self,selfengine,digest_size=32,pl=1,ff=True,pl_deep=True,gen_deep=True,gen_deep_fold=False,block_size=64,hashmind=None,name="lecatchu-custom-hash"):
+        self.engine=selfengine
+        self.digest_size=digest_size
+        self.pl=pl
+        self.ff=ff
+        self.pl_deep=pl_deep
+        self.gen_deep=gen_deep
+        self.gen_deep_fold=gen_deep_fold
+        self.hashmind=self.engine.process([0],digest_size=self.digest_size,pl=self.pl,ff=self.ff,pl_deep=self.pl_deep,gen_deep=self.gen_deep,gen_deep_fold=self.gen_deep_fold) if hashmind is None else hashmind
+        self.digest_output=self.hashmind
+        self.curbytes=b""
+        self.block_size=block_size
+        self.name=name
+    def update_hashmind(self):
+        while len(self.curbytes)>=self.block_size:
+            self.hashmind=self.engine.process(self.hashmind+self.curbytes[:self.block_size],digest_size=self.digest_size,pl=self.pl,ff=self.ff,pl_deep=self.pl_deep,gen_deep=self.gen_deep,gen_deep_fold=self.gen_deep_fold)
+            self.curbytes=self.curbytes[self.block_size:]
+        self.digest_output=self.engine.process(self.hashmind+self.curbytes,digest_size=self.digest_size,pl=self.pl,ff=self.ff,pl_deep=self.pl_deep,gen_deep=self.gen_deep,gen_deep_fold=self.gen_deep_fold)
+    def update(self,bytes_target):
+        if not bytes_target:
+            return
+        self.curbytes+=bytes_target
+        self.update_hashmind()
+    def digest(self):
+        return self.digest_output
+    def hexdigest(self):
+        return self.digest_output.hex()
+    def copy(self):
+        obj=LeCustomHash_StreamObject_MultiByte(self.engine,digest_size=self.digest_size,pl=self.pl,ff=self.ff,pl_deep=self.pl_deep,gen_deep=self.gen_deep,gen_deep_fold=self.gen_deep_fold,block_size=self.block_size,hashmind=self.hashmind,name=self.name)
+        obj.curbytes = self.curbytes
+        obj.digest_output = self.digest_output
+        return obj
+    def reset(self):
+        self.hashmind=self.engine.process([0],digest_size=self.digest_size,pl=self.pl,ff=self.ff,pl_deep=self.pl_deep,gen_deep=self.gen_deep,gen_deep_fold=self.gen_deep_fold)
+        self.digest_output=self.hashmind
+        self.curbytes=b""
+    def clear(self):
+        self.reset()
