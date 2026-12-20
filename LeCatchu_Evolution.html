@@ -1,0 +1,790 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>LeCatchu’s Evolution — Cryptanalytic Comparison v0.5–v9</title>
+<style>
+:root{
+  --bg:#ffffff;--bg2:#f5f5f3;--ink:#191919;--ink2:#5d5d5d;--ink3:#8a8a8a;--rule:#e2e2df;--grid:#ececea;--hover:rgba(37,125,224,.08);
+  --s1:#257de0;--s2:#f47230;--s3:#00b894;--s4:#f2a600;--s5:#ee7fac;--s6:#008a17;--s7:#6a4ce2;--s8:#ec4647;
+  --good:#0aac23;--warn:#fbb315;--serious:#f18a59;--crit:#dc3c3d;
+  --good-t:#006c10;--warn-t:#7a5200;--serious-t:#a8470f;--crit-t:#b02a2b;
+  --cell-good:#e3f4e6;--cell-warn:#fdf1d3;--cell-serious:#fce6d9;--cell-crit:#f9dcdc;--cell-na:#f1f1ef;
+  color-scheme:light;
+}
+@media (prefers-color-scheme:dark){:root:where(:not([data-theme="light"])){
+  --bg:#191919;--bg2:#212121;--ink:#efefef;--ink2:#a9a9a9;--ink3:#7d7d7d;--rule:#323232;--grid:#292929;--hover:rgba(51,140,237,.14);
+  --s1:#338ced;--s2:#e76624;--s3:#00a888;--s4:#d28e05;--s5:#e24d8b;--s6:#0aac23;--s7:#9887ef;--s8:#eb6263;
+  --good-t:#5fd673;--warn-t:#f5c453;--serious-t:#f4a27a;--crit-t:#f08283;
+  --cell-good:#16301b;--cell-warn:#3a2f10;--cell-serious:#3b2316;--cell-crit:#3d1b1c;--cell-na:#242424;
+  color-scheme:dark}}
+:root[data-theme="dark"]{
+  --bg:#191919;--bg2:#212121;--ink:#efefef;--ink2:#a9a9a9;--ink3:#7d7d7d;--rule:#323232;--grid:#292929;--hover:rgba(51,140,237,.14);
+  --s1:#338ced;--s2:#e76624;--s3:#00a888;--s4:#d28e05;--s5:#e24d8b;--s6:#0aac23;--s7:#9887ef;--s8:#eb6263;
+  --good-t:#5fd673;--warn-t:#f5c453;--serious-t:#f4a27a;--crit-t:#f08283;
+  --cell-good:#16301b;--cell-warn:#3a2f10;--cell-serious:#3b2316;--cell-crit:#3d1b1c;--cell-na:#242424;
+  color-scheme:dark}
+*{box-sizing:border-box}
+html{scroll-behavior:smooth;scroll-padding-top:56px}
+body{margin:0;background:var(--bg);color:var(--ink);font:14.5px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;-webkit-font-smoothing:antialiased}
+.serif{font-family:"Iowan Old Style","Palatino Linotype",Palatino,Georgia,serif}
+.wrap{max-width:1200px;margin:0 auto;padding:0 16px}
+nav.top{position:sticky;top:0;z-index:20;background:color-mix(in srgb,var(--bg) 92%,transparent);backdrop-filter:blur(8px);border-bottom:1px solid var(--rule)}
+nav.top .wrap{display:flex;align-items:center;gap:4px;height:44px;overflow-x:auto;white-space:nowrap;scrollbar-width:none}
+nav.top a{color:var(--ink2);text-decoration:none;font-size:12.5px;padding:5px 8px;border-radius:5px}
+nav.top a:hover{background:var(--bg2);color:var(--ink)}
+nav.top .brand{font-family:"Iowan Old Style",Palatino,Georgia,serif;font-weight:700;color:var(--ink);font-size:14.5px;margin-right:6px}
+nav.top .sp{flex:1}
+button.tb{font:inherit;font-size:12px;color:var(--ink);background:var(--bg2);border:1px solid var(--rule);border-radius:5px;padding:4px 9px;cursor:pointer}
+button.tb:hover{border-color:var(--ink3)}
+button:focus-visible,a:focus-visible{outline:2px solid var(--s1);outline-offset:2px}
+header.hero{padding:40px 0 12px}
+header.hero h1{font-family:"Iowan Old Style","Palatino Linotype",Palatino,Georgia,serif;font-weight:700;font-size:clamp(28px,4.8vw,52px);line-height:1.06;letter-spacing:-.02em;margin:0 0 12px;max-width:26ch}
+header.hero p.lede{font-size:clamp(15px,1.5vw,17.5px);color:var(--ink2);max-width:72ch;margin:0 0 20px}
+.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));border-top:1px solid var(--rule);border-left:1px solid var(--rule);margin:20px 0 6px}
+.kpi{padding:12px 14px 14px;border-right:1px solid var(--rule);border-bottom:1px solid var(--rule)}
+.kpi .n{font-family:"Iowan Old Style",Palatino,Georgia,serif;font-size:26px;font-weight:700;letter-spacing:-.01em;font-variant-numeric:tabular-nums;line-height:1.15}
+.kpi .n small{font-size:13px;font-weight:400;color:var(--ink2)}
+.kpi .l{font-size:12.5px;color:var(--ink2);margin-top:2px}
+section{padding:36px 0 6px;border-top:1px solid var(--rule);margin-top:28px}
+section h2{font-family:"Iowan Old Style","Palatino Linotype",Palatino,Georgia,serif;font-size:clamp(22px,2.8vw,32px);line-height:1.15;margin:0 0 6px;letter-spacing:-.01em;max-width:42ch}
+section p.lead{color:var(--ink2);max-width:76ch;margin:0 0 16px;font-size:14.5px}
+.figs{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:24px 28px}
+.figs .full{grid-column:1/-1}
+@media(max-width:900px){.figs{grid-template-columns:minmax(0,1fr)}}
+figure.fig{margin:0;min-width:0}
+figure.fig figcaption{display:flex;gap:10px;align-items:flex-start;justify-content:space-between}
+figure.fig h3{font-family:"Iowan Old Style",Palatino,Georgia,serif;font-size:17px;line-height:1.25;margin:0 0 2px;font-weight:700}
+figure.fig .sub{color:var(--ink2);font-size:12.5px;margin:0 0 6px}
+figure.fig .note{color:var(--ink2);font-size:12.5px;margin:5px 0 0;max-width:80ch}
+figure.fig .note b{color:var(--ink)}
+.legend{display:flex;flex-wrap:wrap;gap:3px 14px;margin:2px 0 3px;font-size:12px;color:var(--ink2)}
+.legend i{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:5px;vertical-align:-1px}
+.legend i.ln{height:3px;border-radius:2px;vertical-align:3px;width:14px}
+.legend i.ds{height:0;border-top:2px dashed var(--ink3);border-radius:0;vertical-align:3px;width:14px;background:none}
+.chart{width:100%;min-width:0;position:relative}
+.chart svg{display:block;max-width:100%;overflow:visible}
+.chart svg text{font-family:system-ui,-apple-system,"Segoe UI",sans-serif;fill:var(--ink2);font-size:11px}
+.chart svg .tick text{font-variant-numeric:tabular-nums}
+.chart svg .vl{fill:var(--ink);font-size:10.5px;font-variant-numeric:tabular-nums}
+.chart svg .hit{fill:transparent}
+.chart svg .hit:hover{fill:var(--hover)}
+.chart svg .xh{stroke:var(--ink3);stroke-width:1;opacity:0;pointer-events:none}
+.chart svg .col:hover .xh{opacity:1}
+.chart svg .pt{cursor:default}
+.chart svg .pt:hover{stroke:var(--ink);stroke-width:2}
+.tablewrap{overflow:auto;max-height:360px;border:1px solid var(--rule);border-radius:5px}
+table.dt{border-collapse:collapse;width:100%;font-size:12px;font-variant-numeric:tabular-nums}
+table.dt th,table.dt td{padding:4px 8px;border-bottom:1px solid var(--rule);text-align:right;white-space:nowrap}
+table.dt th:first-child,table.dt td:first-child{text-align:left;position:sticky;left:0;background:var(--bg)}
+table.dt th{background:var(--bg2);position:sticky;top:0;font-weight:600}
+#tip{position:fixed;z-index:50;pointer-events:none;background:var(--ink);color:var(--bg);padding:7px 9px;border-radius:6px;font-size:12px;line-height:1.4;max-width:300px;opacity:0;transition:opacity .08s;box-shadow:0 4px 16px rgba(0,0,0,.25)}
+#tip b{font-weight:650}#tip .m{opacity:.75}
+#tip .sw{display:inline-block;width:8px;height:8px;border-radius:2px;margin-right:5px}
+.sc{overflow-x:auto;border:1px solid var(--rule);border-radius:5px}
+.sc table{border-collapse:separate;border-spacing:0;min-width:820px;width:100%;font-size:11px}
+.sc th,.sc td{padding:3px 4px;border-bottom:1px solid var(--rule);border-right:1px solid var(--rule);text-align:center;vertical-align:middle;line-height:1.25}
+.sc th{background:var(--bg2);font-weight:650;position:sticky;top:0}
+.sc th:first-child,.sc td:first-child{text-align:left;position:sticky;left:0;z-index:2;background:var(--bg);min-width:140px;max-width:170px}
+.sc th:first-child{background:var(--bg2)}
+.sc td:first-child small{display:block;color:var(--ink3);font-size:9.5px;font-weight:400;line-height:1.2}
+.sc td.g{background:var(--cell-good);color:var(--good-t)}
+.sc td.w{background:var(--cell-warn);color:var(--warn-t)}
+.sc td.s{background:var(--cell-serious);color:var(--serious-t)}
+.sc td.c{background:var(--cell-crit);color:var(--crit-t)}
+.sc td.n{background:var(--cell-na);color:var(--ink3)}
+.sc td .v{font-weight:650;font-variant-numeric:tabular-nums;display:block}
+.sc td .i{font-size:9.5px;opacity:.9}
+.sc tr.grp td{background:var(--bg2);font-weight:650;text-align:left;color:var(--ink);font-size:10.5px;position:static;padding:4px 5px}
+.sc tr:last-child td{border-bottom:0}
+.sc th:last-child,.sc td:last-child{border-right:0}
+.keyl{display:flex;flex-wrap:wrap;gap:5px 14px;margin:8px 0 0;font-size:12px;color:var(--ink2)}
+.keyl span b{display:inline-block;min-width:20px;text-align:center;border-radius:3px;padding:1px 4px;margin-right:5px;font-weight:650}
+.keyl .g b{background:var(--cell-good);color:var(--good-t)}.keyl .w b{background:var(--cell-warn);color:var(--warn-t)}
+.keyl .s b{background:var(--cell-serious);color:var(--serious-t)}.keyl .c b{background:var(--cell-crit);color:var(--crit-t)}.keyl .n b{background:var(--cell-na);color:var(--ink3)}
+.find{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:0;border-top:1px solid var(--rule);border-left:1px solid var(--rule)}
+.find article{padding:14px 15px 15px;border-right:1px solid var(--rule);border-bottom:1px solid var(--rule)}
+.find h3{font-family:"Iowan Old Style",Palatino,Georgia,serif;font-size:16.5px;margin:0 0 5px;line-height:1.25}
+.find p{margin:0;font-size:13.5px;color:var(--ink2)}
+.find p b{color:var(--ink);font-weight:650}
+.find .tag{display:inline-block;font-size:11px;font-weight:650;padding:1px 6px;border-radius:3px;margin-bottom:6px}
+.tag.g{background:var(--cell-good);color:var(--good-t)}.tag.w{background:var(--cell-warn);color:var(--warn-t)}.tag.s{background:var(--cell-serious);color:var(--serious-t)}.tag.c{background:var(--cell-crit);color:var(--crit-t)}
+.filters{display:flex;flex-wrap:wrap;gap:5px;margin:0 0 8px}
+.filters button{font:inherit;font-size:12px;padding:3px 9px;border:1px solid var(--rule);background:var(--bg);color:var(--ink2);border-radius:999px;cursor:pointer}
+.filters button[aria-pressed="true"]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.cat{border:1px solid var(--rule);border-radius:6px;overflow:auto;max-height:520px}
+.cat table{border-collapse:collapse;width:100%;font-size:12.5px;min-width:760px}
+.cat th{background:var(--bg2);text-align:left;position:sticky;top:0;padding:7px 9px;font-weight:650}
+.cat td{padding:6px 9px;border-top:1px solid var(--rule);vertical-align:top}
+.cat td.sev b{display:inline-block;padding:1px 6px;border-radius:3px;font-size:11.5px}
+.sev.c b{background:var(--cell-crit);color:var(--crit-t)}.sev.s b{background:var(--cell-serious);color:var(--serious-t)}.sev.w b{background:var(--cell-warn);color:var(--warn-t)}.sev.n b{background:var(--cell-na);color:var(--ink2)}
+.cat td.ver{font-weight:650;white-space:nowrap}
+.cov{display:grid;gap:0}
+footer{padding:32px 0 56px;color:var(--ink2);font-size:12.5px;border-top:1px solid var(--rule);margin-top:40px}
+footer p{max-width:92ch}
+.callout{border-left:3px solid var(--s1);padding:5px 0 5px 12px;margin:0 0 16px;max-width:84ch;color:var(--ink2)}
+.callout b{color:var(--ink)}
+.caveat{border-left-color:var(--warn)}
+.verdicts{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:0;border-top:1px solid var(--rule);border-left:1px solid var(--rule)}
+.verdicts article{padding:16px 16px 18px;border-right:1px solid var(--rule);border-bottom:1px solid var(--rule)}
+.verdicts .score{font-family:"Iowan Old Style",Palatino,Georgia,serif;font-size:28px;font-weight:700;letter-spacing:-.02em;line-height:1;margin:0 0 2px}
+.verdicts .score small{font-size:14px;font-weight:400;color:var(--ink2)}
+.verdicts .grade{display:inline-block;font-size:11.5px;font-weight:650;padding:2px 8px;border-radius:4px;margin-bottom:8px}
+.verdicts h3{font-family:"Iowan Old Style",Palatino,Georgia,serif;font-size:17px;margin:0 0 6px}
+.verdicts p{margin:0;font-size:13.5px;color:var(--ink2)}
+.verdicts p b{color:var(--ink)}
+.epilogue{font-family:"Iowan Old Style",Palatino,Georgia,serif;font-size:clamp(22px,3.2vw,34px);font-weight:700;letter-spacing:-.02em;text-align:center;margin:36px 0 4px;color:var(--ink)}
+.epilogue-sub{text-align:center;font-size:13px;color:var(--ink2);margin:0 0 12px;font-style:italic}
+@media print{nav.top{display:none}section{break-inside:avoid-page}}
+@media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}}
+</style>
+</head>
+<body>
+<nav class="top"><div class="wrap">
+<span class="brand">LeCatchu</span>
+<a href="#findings">Findings</a><a href="#scorecard">Scorecard</a><a href="#tests">Tests</a><a href="#entropy">Entropy</a><a href="#diffusion">Diffusion</a><a href="#stats">Statistics</a><a href="#stream">Stream</a><a href="#integrity">Integrity</a><a href="#performance">Performance</a><a href="#codec">Codec</a><a href="#catalog">Catalog</a><a href="#verdicts">Verdicts</a>
+<span class="sp"></span><button class="tb" id="theme" type="button">Dark theme</button>
+</div></nav>
+<main class="wrap">
+<header class="hero" id="top">
+<h1>LeCatchu’s Evolution</h1>
+<p class="lede">A black-box cryptanalytic comparison of ten successive builds (<code>v0.5</code> through <code>v9</code>). Entropy, avalanche, chi-square, autocorrelation, compressibility, keystream reuse, integrity, hashing, RNG, throughput and codec behaviour were extracted line-by-line from the official test logs. Every chart is interactive; every chart has a Table view.</p>
+<div class="kpis" id="kpis"></div>
+<div class="figs" data-sec="hero"></div>
+</header>
+
+<section id="findings">
+<h2>Eight findings</h2>
+<p class="lead">Bottom line first: statistical output quality approached the ideal from v7.5 onward. What remains are structural failures — nonce handling, diffusion defaults, integrity gaps, and short-IV modes that still leak structure.</p>
+<div class="find">
+<article><span class="tag g">Good</span><h3>Ciphertext entropy reached the ideal</h3><p>v9 <b>enc_iv1</b> hits <b>7.938</b> bit/B at 3 KB (random expectation <b>7.940</b>). At 64 KB: 7.997 (ideal 7.997). Through v0.5–v4 the value sat on the log₂62 ceiling of 5.95.</p></article>
+<article><span class="tag s">High</span><h3>Diffusion exists only in special modes</h3><p>Default modes: 1 bit → ≈1 bit (<b>0.01–0.07%</b>). <b>armor, hard, sde_l1</b> deliver <b>49.5–50.5%</b>. Key avalanche improved <b>43.2 → 44.0 → 49.5%</b> (v5 → v6 → v9).</p></article>
+<article><span class="tag c">Critical</span><h3>Keystream reuse still leaks</h3><p>v9 matching-byte rate: <b>93.75%</b> (v7.5: 66.67%, v8.2: 68.75%). In v2–v4 a 19-byte shared plaintext prefix leaked as a 19-byte shared ciphertext prefix. Same seed/key must never be reused.</p></article>
+<article><span class="tag s">High</span><h3>IV8 / IV64 modes leave structure</h3><p>v9: ac₁ <b>+0.607 / +0.655</b>, LZMA <b>78.1% / 35.7%</b>, IV64 χ² <b>1 081</b> (expected ≈255). Short IV fields appear to leave periodic residue.</p></article>
+<article><span class="tag c">Critical</span><h3>Integrity: one hard FAIL in v7.5</h3><p>v7.5: <b>TAC tampering was not detected</b>. v6 rejected tampered MACs; v8.2 and v9 correctly reject TAC+IV tampering. For a non-diffusing stream mode this check is mandatory.</p></article>
+<article><span class="tag g">Good</span><h3>Startup and speed improved dramatically</h3><p>Main engine init: <b>1 989 ms → 0.03 ms</b>. v9 processes 64 KB at <b>183.9 KB/s</b> (linear). <b>sde_l1</b> delivers the same avalanche as armor at roughly <b>4.6× the speed</b>.</p></article>
+<article><span class="tag w">Medium</span><h3>ECB mode is pure substitution</h3><p>raw_ecb entropy matches plaintext (<b>3.784 / 3.835</b>); χ² <b>24 934 / 59 733</b>, LZMA 7.8% / 3.6%. Patterns survive. Treat as test-only.</p></article>
+<article><span class="tag w">Medium</span><h3>Test hygiene and regressions</h3><p>v2 broke xbase scaling (≈255 bit); fixed in v3. v4 empty-key list → <b>IndexError</b>; v9 LeRandom → <b>UnboundLocalError</b>; v8.2 and v9 network Loopback=False (no error, still a failure).</p></article>
+</div>
+</section>
+
+<section id="scorecard">
+<h2>Cryptographic scorecard</h2>
+<p class="lead">Each metric is shown with a representative value and a status. Colour alone is not the message — every cell carries a symbol and a number.</p>
+<div class="sc" id="scorecard-table"></div>
+<div class="keyl"><span class="g"><b>✓</b>good</span><span class="w"><b>▲</b>caution</span><span class="s"><b>◆</b>weak</span><span class="c"><b>✗</b>critical</span><span class="n"><b>–</b>not measured</span></div>
+<p class="note" style="color:var(--ink2);font-size:12.5px;max-width:90ch;margin:8px 0 22px">Thresholds used here: entropy ≥7.75 good · avalanche ≥45% good, ≥10% caution · lag-1 |ac| &lt;0.06 good · LZMA ≥100% good · stream match ≤5% good, ≤50% caution, ≥80% critical · throughput ≥150 KB/s good · init ≤50 ms good. Thresholds are judgment calls; raw values remain in the cells and tables.</p>
+<div class="figs" data-sec="karne"></div>
+</section>
+
+<section id="tests">
+<h2>Test results and coverage</h2>
+<p class="lead">As the suite grew, more weaknesses became visible. PASS rate alone is therefore a poor quality signal.</p>
+<div class="figs" data-sec="testler"></div>
+<h3 class="serif" style="font-size:17px;margin:24px 0 6px">Which test families exist in which version?</h3>
+<div class="sc cov" id="coverage"></div>
+</section>
+
+<section id="entropy">
+<h2>Entropy</h2>
+<p class="lead">Short messages cannot reach Shannon entropy 8. The right comparison is the finite-sample expectation for random data of the same length.</p>
+<div class="figs" data-sec="entropi"></div>
+</section>
+
+<section id="diffusion">
+<h2>Diffusion and avalanche</h2>
+<p class="lead">In a well-designed cipher a single input-bit flip should change roughly half the output bits.</p>
+<div class="figs" data-sec="difuzyon"></div>
+</section>
+
+<section id="stats">
+<h2>Statistical randomness</h2>
+<p class="lead">Chi-square, autocorrelation, bit balance and compressibility: can the ciphertext still be distinguished from random?</p>
+<div class="figs" data-sec="istatistik"></div>
+</section>
+
+<section id="stream">
+<h2>Keystream reuse and IV modes</h2>
+<p class="lead">Reuse of the same keystream and short-IV modes that leave measurable structure.</p>
+<div class="figs" data-sec="akis"></div>
+</section>
+
+<section id="integrity">
+<h2>Integrity, hash and RNG</h2>
+<p class="lead">Tamper detection arrived with MAC in v6, broke in v7.5, and was repaired in v8.2. v9 added a custom hash and LeRandom.</p>
+<div class="sc" style="margin-bottom:22px"><table style="min-width:860px"><thead><tr><th>Integrity test</th><th>v6</th><th>v7.5</th><th>v8.2</th><th>v9</th></tr></thead><tbody>
+<tr><td>Round-trip<small>with MAC / TAC</small></td><td class="g"><span class="v">✓</span><span class="i">MAC round-trip</span></td><td class="g"><span class="v">✓</span><span class="i">TAC rt</span></td><td class="g"><span class="v">✓</span><span class="i">TAC+IV rt</span></td><td class="g"><span class="v">✓</span><span class="i">TAC rt</span></td></tr>
+<tr><td>Tamper rejection<small>modified ciphertext</small></td><td class="g"><span class="v">✓</span><span class="i">Tampered MAC rejected</span></td><td class="c"><span class="v">✗</span><span class="i">FAIL: not detected</span></td><td class="g"><span class="v">✓</span><span class="i">rejected</span></td><td class="g"><span class="v">✓</span><span class="i">rejected</span></td></tr>
+</tbody></table></div>
+<div class="figs" data-sec="butunluk"></div>
+<h3 class="serif" style="font-size:17px;margin:24px 0 6px">LeRandom (v9)</h3>
+<div id="lerandom"></div>
+<p style="color:var(--ink2);font-size:12.5px;max-width:80ch;margin-top:6px">On a 4 KB stream entropy matches the finite-sample expectation (7.955). That is a single short sample — NIST STS / Dieharder-scale evaluation needs megabytes.</p>
+</section>
+
+<section id="performance">
+<h2>Performance and scaling</h2>
+<p class="lead">All timings are single runs of the Python reference implementation. There are no confidence intervals; small differences may be noise.</p>
+<div class="figs" data-sec="performans"></div>
+</section>
+
+<section id="codec">
+<h2>Codec</h2>
+<p class="lead">The layer that turns ciphertext bytes into text: speed and size cost.</p>
+<div class="figs" data-sec="codec"></div>
+</section>
+
+<section id="catalog">
+<h2>Finding catalog</h2>
+<p class="lead">Every [WARN], [FAIL] and [SKIP] line plus informational notes (<span id="catcount"></span> records). Severity and commentary are interpretive; the “Test output” column is what the logs actually said.</p>
+<div class="filters" id="catfilters"></div>
+<div class="cat"><table><thead><tr><th>Version</th><th>Level</th><th>Area</th><th>Test output</th><th>Commentary</th></tr></thead><tbody id="catbody"></tbody></table></div>
+</section>
+
+<section id="verdicts">
+<h2>Version scores and plain-language verdicts</h2>
+<div class="callout caveat"><b>Hard limit:</b> This package performs black-box statistical and functional tests. Looking random is not the same as being secure. Differential, linear, known-plaintext, chosen-plaintext and algebraic cryptanalysis were never run. An original cipher that has not been independently reviewed must not protect real data. For production use proven AEAD constructions (AES-GCM, ChaCha20-Poly1305, etc.) remain the only responsible choice.</div>
+<p class="lead">Scores below are judgment calls based on the measured evidence. They are not formal security proofs. They are intended for anyone who might be tempted to trust any of these builds with real information.</p>
+<div class="verdicts" id="verdict-grid"></div>
+<p class="epilogue">Get ready for v10…</p>
+<p class="epilogue-sub">Le sommet n’est pas peuplé.</p>
+</section>
+</main>
+<footer><div class="wrap">
+<p><b>Method and verification.</b> Data were taken only from the <code>.txt</code> test logs. Each file’s OZET summary line was cross-checked against automatic counts of [INFO]/[PASS]/[WARN]/[FAIL]/[SKIP] in the raw text: 10/10 exact matches. Expected entropy uses the Miller–Madow correction 8 − 255/(2·N·ln 2); the χ² 95% band is 255 ± 1.96·√510 ≈ 211–299. Mode throughputs for v8.2 and v9 are derived from size ÷ reported time. The maturity index is heuristic (formula in the Scorecard section). Early builds (v0.5–v4) often omitted message size and some metrics, so those comparisons are left as “not measured”.</p>
+<p>Single-file, offline (no external libraries). Charts are pure SVG.</p>
+</div></footer>
+<script>
+
+/* ===== mini chart library (pure SVG, offline) ===== */
+const NS='http://www.w3.org/2000/svg';
+const $=(s,r=document)=>r.querySelector(s);
+function S(tag,a,p){const e=document.createElementNS(NS,tag);if(a)for(const k in a){const v=a[k];if(v==null)continue;if(k==='text')e.textContent=v;else if(k==='fill'||k==='stroke')e.style[k]=v;else e.setAttribute(k,v)}if(p)p.appendChild(e);return e}
+const F=(v,d=2)=>v==null||isNaN(v)?'—':(+v).toLocaleString('en-US',{maximumFractionDigits:d,minimumFractionDigits:0});
+const F1=v=>F(v,1),F2=v=>F(v,2),F3=v=>F(v,3);
+const lin=(d0,d1,r0,r1)=>v=>r0+(v-d0)/(d1-d0)*(r1-r0);
+const logs=(d0,d1,r0,r1)=>{const a=Math.log10(d0),b=Math.log10(d1);return v=>r0+(Math.log10(Math.max(v,d0))-a)/(b-a)*(r1-r0)};
+function niceTicks(a,b,n=5){const span=b-a;const s0=span/n;const mag=Math.pow(10,Math.floor(Math.log10(s0)));const r=s0/mag;const st=(r<1.5?1:r<3?2:r<7?5:10)*mag;const t=[];for(let v=Math.ceil(a/st-1e-9)*st;v<=b+1e-9;v+=st)t.push(+v.toFixed(10));return t}
+function logTicks(a,b){const t=[];for(let e=Math.floor(Math.log10(a));e<=Math.ceil(Math.log10(b));e++){const v=Math.pow(10,e);if(v>=a*0.999&&v<=b*1.001)t.push(v)}return t}
+const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
+const sum=a=>a.reduce((x,y)=>x+(y||0),0);
+const mean=a=>sum(a)/a.length;
+const SC=['var(--s1)','var(--s2)','var(--s3)','var(--s4)','var(--s5)','var(--s6)','var(--s7)','var(--s8)'];
+function spread(items,min,top,bot){items.sort((a,b)=>a.y-b.y);for(let i=1;i<items.length;i++)if(items[i].y-items[i-1].y<min)items[i].y=items[i-1].y+min;const o=items[items.length-1].y-bot;if(o>0){items.forEach(it=>it.y-=o);for(let i=items.length-2;i>=0;i--)if(items[i+1].y-items[i].y<min)items[i].y=items[i+1].y-min}items.forEach(it=>{if(it.y<top)it.y=top})}
+const sw=c=>`<span class="sw" style="background:${c}"></span>`;
+const tipRow=(c,n,v)=>`${sw(c)}${n}: <b>${v}</b>`;
+
+const REG=[];
+function draw(r){const w=Math.max(280,Math.floor(r.host.clientWidth));const h=typeof r.o.h==='function'?r.o.h(w):(r.o.h||320);
+  r.host.innerHTML='';if(r.table)return;
+  const svg=S('svg',{viewBox:`0 0 ${w} ${h}`,width:w,height:h,role:'img','aria-label':r.o.title},r.host);r.o.draw(svg,w,h)}
+function renderAll(){REG.forEach(draw)}
+function tableHTML(t){return `<div class="tablewrap"><table class="dt"><thead><tr>${t.head.map(h=>`<th>${h}</th>`).join('')}</tr></thead><tbody>${t.rows.map(r=>`<tr>${r.map(c=>`<td>${c??'—'}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`}
+function fig(sec,o){
+  const host=document.querySelector(`.figs[data-sec="${sec}"]`);
+  if(!host){console.warn('Missing chart host for section:',sec);return null}
+  const f=document.createElement('figure');f.className='fig'+(o.full?' full':'');
+  const leg=o.legend?`<div class="legend">${o.legend.map(l=>`<span><i class="${l.k||''}" style="${l.k==='ds'?'':'background:'+l.c}"></i>${l.n}</span>`).join('')}</div>`:'';
+  f.innerHTML=`<figcaption><div><h3>${o.title}</h3><p class="sub">${o.sub||''}</p></div><button class="tb" type="button" aria-pressed="false">Table</button></figcaption>${leg}<div class="chart"></div>${o.note?`<p class="note">${o.note}</p>`:''}`;
+  host.appendChild(f);
+  const r={host:f.querySelector('.chart'),o,table:false};REG.push(r);
+  const b=f.querySelector('button');b.onclick=()=>{r.table=!r.table;b.setAttribute('aria-pressed',r.table);b.textContent=r.table?'Chart':'Table';if(r.table){r.host.innerHTML=tableHTML(o.table())}else draw(r)};
+  return r}
+const tip=document.createElement('div');tip.id='tip';document.body.appendChild(tip);
+function showTip(e){const t=e.target.closest('[data-tip]');if(!t){tip.style.opacity=0;return}
+  tip.innerHTML=t.getAttribute('data-tip');tip.style.opacity=1;const pad=12;let x=e.clientX+pad,y=e.clientY+pad;const r=tip.getBoundingClientRect();
+  if(x+r.width>innerWidth-8)x=e.clientX-r.width-pad;if(y+r.height>innerHeight-8)y=e.clientY-r.height-pad;tip.style.left=Math.max(6,x)+'px';tip.style.top=Math.max(6,y)+'px'}
+document.addEventListener('pointermove',showTip);document.addEventListener('pointerdown',showTip);
+document.addEventListener('pointerleave',()=>tip.style.opacity=0);
+
+function yAxis(svg,m,w,Y,ticks,fmt,title,h){
+  ticks.forEach(t=>{const y=Y(t);S('line',{x1:m.l,x2:w-m.r,y1:y,y2:y,stroke:'var(--grid)','stroke-width':1},svg);
+    S('text',{x:m.l-7,y:y+3.5,'text-anchor':'end',text:fmt(t),class:'tick'},svg)});
+  if(title){S('text',{x:0,y:0,'text-anchor':'middle',text:title,transform:`translate(12 ${(m.t+(h-m.b))/2}) rotate(-90)`},svg)}}
+function bandRect(svg,m,w,Y,b){if(!b)return;const y0=Y(b.y1),y1=Y(b.y0);S('rect',{x:m.l,y:y0,width:w-m.l-m.r,height:Math.max(1,y1-y0),fill:'var(--s3)','fill-opacity':.14},svg);
+  if(b.label)S('text',{x:w-m.r-4,y:y0+10,'text-anchor':'end',text:b.label,fill:'var(--good-t)',style:'font-size:10.5px'},svg)}
+function idealLines(svg,m,w,Y,ls){(ls||[]).forEach(l=>{const y=Y(l.y);S('line',{x1:m.l,x2:w-m.r,y1:y,y2:y,stroke:'var(--ink3)','stroke-width':1.3,'stroke-dasharray':'5 4'},svg);
+  S('text',{x:l.left?m.l+4:w-m.r-4,y:y-4,'text-anchor':l.left?'start':'end',text:l.label,style:'font-size:10.5px'},svg)})}
+
+function barChart(svg,w,h,o){
+  const n=o.cats.length,ns=o.series.length;const rot=o.rot||(w-(o.yTitle?58:48)-14)/n<38;const m={l:o.yTitle?58:48,r:14,t:16,b:rot?52:30};const iw=w-m.l-m.r,ih=h-m.t-m.b;let y0=o.yMin??0,y1=o.yMax;
+  if(y1==null){let mx=0;for(let i=0;i<n;i++){mx=Math.max(mx,o.stack?sum(o.series.map(s=>s.vals[i])):Math.max(...o.series.map(s=>s.vals[i]??0)))}y1=mx*1.12}
+  const Y=o.log?logs(y0,y1,m.t+ih,m.t):lin(y0,y1,m.t+ih,m.t);
+  const ticks=o.ticks||(o.log?logTicks(y0,y1):niceTicks(y0,y1,5));const fmt=o.fmt||F;
+  yAxis(svg,m,w,Y,ticks,o.tickFmt||fmt,o.yTitle,h);bandRect(svg,m,w,Y,o.band);
+  const cw=iw/n;const base=Y(y0);
+  for(let i=0;i<n;i++){
+    const cx=m.l+i*cw;const g=S('g',{class:'col'},svg);
+    const bw=o.stack?Math.min(42,cw*.6):Math.min(36,(cw*.74)/ns-2);const tot=o.stack?bw:bw*ns+2*(ns-1);let x=cx+(cw-tot)/2;
+    let acc=0;
+    o.series.forEach((s,si)=>{const v=s.vals[i];
+      if(v==null){if(!o.stack)S('text',{x:x+bw/2,y:base-5,'text-anchor':'middle',text:'—',style:'font-size:11px'},g);if(!o.stack)x+=bw+2;return}
+      if(o.stack){const yt=Y(acc+v),yb=Y(acc);acc+=v;const hh=yb-yt;if(hh>0.5){S('rect',{x,y:yt,width:bw,height:hh,fill:s.color,stroke:'var(--bg)','stroke-width':1.5},g);
+        if(hh>14)S('text',{x:x+bw/2,y:yt+hh/2+3.5,'text-anchor':'middle',text:F(v,0),style:`fill:${s.dark?'#222':'#fff'};font-size:10.5px;font-weight:600`},g)}}
+      else{const yt=Y(v),hh=base-yt;const showL=o.labels!==false&&n*ns<=26&&(!o.labelIf||o.labelIf(v,si,i));if(hh>0){const r=Math.min(3.5,bw/2,hh);S('path',{d:`M${x},${base}L${x},${yt+r}Q${x},${yt} ${x+r},${yt}L${x+bw-r},${yt}Q${x+bw},${yt} ${x+bw},${yt+r}L${x+bw},${base}Z`,fill:s.color},g);
+        if(showL)S('text',{x:x+bw/2,y:yt-4,'text-anchor':'middle',text:(o.vfmt||fmt)(v),class:'vl'},g)}
+        else if(showL)S('text',{x:x+bw/2,y:base-4,'text-anchor':'middle',text:(o.vfmt||fmt)(v),class:'vl'},g)
+        x+=bw+2}});
+    if(o.stack){const tt=sum(o.series.map(s=>s.vals[i]));if(o.totals!==false)S('text',{x:cx+cw/2,y:Y(tt)-5,'text-anchor':'middle',text:(o.totFmt||fmt)(tt),class:'vl'},g)}
+    const lab=o.cats[i];if(rot)S('text',{x:cx+cw/2,y:h-m.b+12,'text-anchor':'end',transform:`rotate(-38 ${cx+cw/2} ${h-m.b+12})`,text:lab},g);else S('text',{x:cx+cw/2,y:h-m.b+16,'text-anchor':'middle',text:lab},g);
+    const tipH=`<b>${lab}</b><br>`+o.series.map(s=>tipRow(s.color,s.name,s.vals[i]==null?'not measured':(o.tipFmt||fmt)(s.vals[i])+(o.unit||''))).join('<br>')+(o.tipExtra?'<br><span class="m">'+o.tipExtra(i)+'</span>':'');
+    S('rect',{class:'hit','data-tip':tipH,x:cx,y:m.t,width:cw,height:ih},g)}
+  idealLines(svg,m,w,Y,o.ideal);
+  S('line',{x1:m.l,x2:w-m.r,y1:base,y2:base,stroke:'var(--ink3)'},svg)}
+
+function lineChart(svg,w,h,o){
+  const endL=o.endLabels!==false;const n=o.cats.length;const rm0=endL?(o.rm||52):16;const rot=o.rot||(w-(o.yTitle?58:48)-rm0)/n<38;const m={l:o.yTitle?58:48,r:rm0,t:16,b:rot?52:30};const iw=w-m.l-m.r,ih=h-m.t-m.b;
+  let y0=o.yMin,y1=o.yMax;const all=o.series.flatMap(s=>s.vals).filter(v=>v!=null);
+  if(y0==null)y0=o.log?Math.pow(10,Math.floor(Math.log10(Math.min(...all)))):Math.min(0,Math.min(...all));
+  if(y1==null)y1=Math.max(...all)*1.1;
+  const Y=o.log?logs(y0,y1,m.t+ih,m.t):lin(y0,y1,m.t+ih,m.t);
+  const X=i=>m.l+(i+.5)*iw/n;const fmt=o.fmt||F;
+  yAxis(svg,m,w,Y,o.ticks||(o.log?logTicks(y0,y1):niceTicks(y0,y1,5)),o.tickFmt||fmt,o.yTitle,h);bandRect(svg,m,w,Y,o.band);
+  o.cats.forEach((c,i)=>{if(rot)S('text',{x:X(i),y:h-m.b+12,'text-anchor':'end',transform:`rotate(-38 ${X(i)} ${h-m.b+12})`,text:c},svg);else S('text',{x:X(i),y:h-m.b+16,'text-anchor':'middle',text:c},svg)});
+  S('line',{x1:m.l,x2:w-m.r,y1:m.t+ih,y2:m.t+ih,stroke:'var(--ink3)'},svg);
+  idealLines(svg,m,w,Y,o.ideal);
+  const ends=[];
+  o.series.forEach(s=>{const pts=s.vals.map((v,i)=>v==null?null:[X(i),Y(v),i,v]).filter(Boolean);if(!pts.length)return;
+    if(s.band){const lo=s.band[0],hi=s.band[1];const up=[],dn=[];lo.forEach((l,i)=>{if(l==null)return;up.push([X(i),Y(hi[i])]);dn.push([X(i),Y(l)])});
+      S('path',{d:'M'+up.map(p=>p.join(',')).join('L')+'L'+dn.reverse().map(p=>p.join(',')).join('L')+'Z',fill:s.color,'fill-opacity':.16},svg)}
+    S('path',{d:'M'+pts.map(p=>p[0]+','+p[1]).join('L'),fill:'none',stroke:s.color,'stroke-width':s.w||2.1,'stroke-linejoin':'round','stroke-dasharray':s.dash||null},svg);
+    if(o.markers!==false)pts.forEach(p=>S('circle',{cx:p[0],cy:p[1],r:s.r||3.4,fill:s.color,stroke:'var(--bg)','stroke-width':1.8},svg));
+    const lp=pts[pts.length-1];ends.push({y:lp[1],s,x:lp[0]})});
+  if(endL){spread(ends,12,m.t+5,m.t+ih);ends.forEach(e=>S('text',{x:e.x+8,y:e.y+3.5,text:e.s.name,style:'font-size:11px;font-weight:600',fill:'var(--ink)'},svg))}
+  o.cats.forEach((c,i)=>{const g=S('g',{class:'col'},svg);S('line',{class:'xh',x1:X(i),x2:X(i),y1:m.t,y2:m.t+ih},g);
+    const tipH=`<b>${c}</b><br>`+o.series.map(s=>s.vals[i]==null?'':tipRow(s.color,s.name,(o.tipFmt||fmt)(s.vals[i])+(o.unit||''))).filter(Boolean).join('<br>');
+    S('rect',{class:'hit','data-tip':tipH,x:m.l+i*iw/n,y:m.t,width:iw/n,height:ih},g)})}
+
+function scatter(svg,w,h,o){
+  const m={l:o.yTitle?58:48,r:20,t:14,b:o.xTitle?46:30};const iw=w-m.l-m.r,ih=h-m.t-m.b;
+  const X=o.xlog?logs(o.x0,o.x1,m.l,m.l+iw):lin(o.x0,o.x1,m.l,m.l+iw);const Y=o.ylog?logs(o.y0,o.y1,m.t+ih,m.t):lin(o.y0,o.y1,m.t+ih,m.t);
+  const fmt=o.fmt||F;const yt=o.yticks||(o.ylog?logTicks(o.y0,o.y1):niceTicks(o.y0,o.y1,6));
+  yAxis(svg,m,w,Y,yt,fmt,o.yTitle,h);bandRect(svg,m,w,Y,o.band);
+  const xt=o.xticks||(o.xlog?logTicks(o.x0,o.x1):niceTicks(o.x0,o.x1,6));
+  xt.forEach((t,i)=>{const x=X(o.xcats?i:t);S('line',{x1:x,x2:x,y1:m.t,y2:m.t+ih,stroke:'var(--grid)'},svg);S('text',{x,y:m.t+ih+15,'text-anchor':'middle',text:o.xcats?o.xcats[i]:(o.xfmt||F)(t)},svg)});
+  if(o.xTitle)S('text',{x:m.l+iw/2,y:h-6,'text-anchor':'middle',text:o.xTitle},svg);
+  S('line',{x1:m.l,x2:w-m.r,y1:m.t+ih,y2:m.t+ih,stroke:'var(--ink3)'},svg);
+  idealLines(svg,m,w,Y,o.ideal);
+  const labs=[];
+  o.points.forEach(p=>{const cx=X(p.x),cy=Y(p.y);S('circle',{class:'pt',cx,cy,r:p.r||5.5,fill:p.color,'fill-opacity':p.hollow?0:.95,stroke:p.hollow?p.color:'var(--bg)','stroke-width':p.hollow?2:1.8,'data-tip':p.tip},svg);
+    if(p.label)labs.push({x:cx,y:cy,t:p.label,dx:p.dx??8,dy:p.dy??3.5,a:p.anchor||'start'})});
+  labs.forEach(l=>S('text',{x:l.x+l.dx,y:l.y+l.dy,'text-anchor':l.a,text:l.t,style:'font-size:11px',fill:'var(--ink)'},svg))}
+
+function hbar(svg,w,h,o){
+  const m={l:o.lm||110,r:54,t:8,b:24};const iw=w-m.l-m.r,ih=h-m.t-m.b;const n=o.rows.length;const mx=o.max||Math.max(...o.rows.map(r=>r.v))*1.12;
+  const X=o.log?logs(o.min||0.01,mx,m.l,m.l+iw):lin(0,mx,m.l,m.l+iw);const t=o.log?logTicks(o.min||0.01,mx):niceTicks(0,mx,5);
+  t.forEach(v=>{S('line',{x1:X(v),x2:X(v),y1:m.t,y2:m.t+ih,stroke:'var(--grid)'},svg);S('text',{x:X(v),y:h-8,'text-anchor':'middle',text:(o.fmt||F)(v)},svg)});
+  const rh=ih/n;const bh=Math.min(18,rh*.6);
+  o.rows.forEach((r,i)=>{const y=m.t+i*rh+(rh-bh)/2;const g=S('g',{class:'col'},svg);
+    S('text',{x:m.l-7,y:y+bh/2+3.5,'text-anchor':'end',text:r.n,fill:'var(--ink)'},g);
+    const x1=X(r.v);const rr=Math.min(3.5,bh/2);
+    S('path',{d:`M${m.l},${y}L${x1-rr},${y}Q${x1},${y} ${x1},${y+rr}L${x1},${y+bh-rr}Q${x1},${y+bh} ${x1-rr},${y+bh}L${m.l},${y+bh}Z`,fill:r.c||'var(--s1)'},g);
+    S('text',{x:x1+5,y:y+bh/2+3.5,text:(o.vfmt||o.fmt||F)(r.v)+(o.unit||''),class:'vl'},g);
+    S('rect',{class:'hit','data-tip':r.tip||`<b>${r.n}</b><br>${F(r.v)}${o.unit||''}`,x:0,y:m.t+i*rh,width:w,height:rh},g)})}
+
+function radar(svg,w,h,o){
+  const cx=w/2,cy=h/2+3,R=Math.min(w,h)/2-56;const n=o.axes.length;const ang=i=>-Math.PI/2+i*2*Math.PI/n;
+  [25,50,75,100].forEach(l=>{const pts=o.axes.map((_,i)=>[cx+R*l/100*Math.cos(ang(i)),cy+R*l/100*Math.sin(ang(i))]);S('polygon',{points:pts.map(p=>p.join(',')).join(' '),fill:'none',stroke:'var(--grid)'},svg);
+    if(l<100)S('text',{x:cx+3,y:cy-R*l/100-1,text:l,style:'font-size:9.5px'},svg)});
+  o.axes.forEach((a,i)=>{const x=cx+R*Math.cos(ang(i)),y=cy+R*Math.sin(ang(i));S('line',{x1:cx,y1:cy,x2:x,y2:y,stroke:'var(--grid)'},svg);
+    const lx=cx+(R+12)*Math.cos(ang(i)),ly=cy+(R+12)*Math.sin(ang(i));const c=Math.cos(ang(i));
+    S('text',{x:lx,y:ly+3.5,'text-anchor':Math.abs(c)<.2?'middle':c>0?'start':'end',text:a,fill:'var(--ink)',style:'font-size:11.5px'},svg)});
+  o.series.forEach(s=>{const pts=s.vals.map((v,i)=>[cx+R*(v||0)/100*Math.cos(ang(i)),cy+R*(v||0)/100*Math.sin(ang(i))]);
+    S('polygon',{points:pts.map(p=>p.join(',')).join(' '),fill:s.color,'fill-opacity':.1,stroke:s.color,'stroke-width':1.9,'stroke-linejoin':'round'},svg);
+    pts.forEach((p,i)=>S('circle',{class:'pt',cx:p[0],cy:p[1],r:3.6,fill:s.color,stroke:'var(--bg)','stroke-width':1.4,'data-tip':`<b>${s.name}</b> · ${o.axes[i]}<br>${s.vals[i]==null?'not measured':F1(s.vals[i])+' / 100'}`},svg))})}
+
+/* ===== DATA (unchanged numerics from original logs) ===== */
+const V=["v0.5","v1","v2","v3","v4","v5","v6","v7.5","v8.2","v9"];
+const VNAME={"v0.5":"Combiner & Codec","v1":"Codec + key generation (v1.1)","v2":"Stream + lestr","v3":"+ LRU cache","v4":"+ multi-key, dual cache","v5":"Engine / Packet / Kid","v6":"+ Chaos, DB, MAC","v7.5":"LehnCATH4 + TAC","v8.2":"+ Extra, Exchange, Parallel","v9":"+ CustomHash, LeRandom"};
+const CNT={pass:[8,6,8,9,12,12,20,7,10,9],warn:[1,1,3,3,3,6,6,6,6,7],fail:[0,0,0,0,0,0,0,1,0,0],skip:[0,0,0,0,1,0,0,0,0,1],info:[10,7,11,12,12,11,14,8,4,15]};
+const LN2=Math.LN2;
+const idealEnt=N=>8-255/(2*N*LN2);
+const ENT_CFG={"v0.5":[5.95],"v1":[5.95],"v2":[5.95],"v3":[5.95],"v4":[5.95],
+ "v5":[5.956,5.886,5.984,5.943,5.931],"v6":[6.189,6.179,6.267,6.213,6.271],"v7.5":[7.816,7.798,7.809,7.831,7.799],
+ "v8.2":[7.843,7.806,7.837,7.882,7.868],"v9":[7.938,7.928,7.746,7.938,7.953,7.938]};
+const PLAIN_ENT={"v0.5":2.75,"v1":3.52,"v2":3.39,"v3":3.39,"v4":3.39,"v5":4.325,"v6":4.359,"v7.5":4.393,"v8.2":3.784,"v9":3.835};
+const MODES={
+ "v8.2":{n:1280,rows:[
+  {m:"enc_iv1",ent:7.843,bias:.18,ac:.0050,chi:254.0,av1:.02,avm:.01,lz:104.7,enc:7.69,dec:7.69},
+  {m:"enc_iv8",ent:7.806,bias:1.29,ac:.5815,chi:323.2,av1:.03,avm:.01,lz:90.9,enc:1.97,dec:1.88},
+  {m:"raw_ecb",ent:3.784,bias:17.50,ac:-.2112,chi:24934.4,av1:.03,avm:.01,lz:7.8,enc:.55,dec:.58},
+  {m:"chain",ent:7.837,bias:.29,ac:.0296,chi:280.4,av1:.01,avm:5.08,lz:104.7,enc:20.33,dec:23.90},
+  {m:"armor",ent:7.882,bias:1.35,ac:.0204,chi:276.9,av1:50.51,avm:50.32,lz:103.6,enc:94.94,dec:109.60},
+  {m:"hard",ent:7.868,bias:.03,ac:-.0062,chi:275.4,av1:50.15,avm:49.83,lz:104.1,enc:121.66,dec:129.16}]},
+ "v9":{n:3072,rows:[
+  {m:"enc_iv1",ent:7.938,bias:1.18,ac:.0054,chi:258.8,av1:0,avm:0,lz:102.0,enc:17.21,dec:17.07},
+  {m:"enc_iv8",ent:7.928,bias:.44,ac:.6066,chi:298.2,av1:.01,avm:0,lz:78.1,enc:4.51,dec:4.50},
+  {m:"enc_iv64",ent:7.746,bias:.60,ac:.6553,chi:1081.5,av1:0,avm:0,lz:35.7,enc:2.55,dec:2.65},
+  {m:"raw_ecb",ent:3.835,bias:3.12,ac:-.3413,chi:59733.3,av1:.01,avm:0,lz:3.6,enc:1.26,dec:1.31},
+  {m:"chain",ent:7.938,bias:.05,ac:.0234,chi:261.7,av1:0,avm:8.12,lz:102.0,enc:54.81,dec:122.22},
+  {m:"armor",ent:7.953,bias:.34,ac:-.0116,chi:226.2,av1:49.50,avm:50.02,lz:101.8,enc:235.50,dec:268.94},
+  {m:"sde_l1",ent:7.938,bias:.43,ac:.0260,chi:265.8,av1:50.01,avm:50.01,lz:102.0,enc:50.80,dec:51.25}]}};
+const kbps=(n,ms)=>(n/1024)/(ms/1000);
+const CFG={
+ "v5":{n:992,rows:[["key_int_xb1",5.956,.26,-.4412,.02,.01,74.1,5.41],["key_int_xb4",5.886,.89,-.4383,.01,.01,73.8,14.70],["key_str_xb1",5.984,.42,-.4312,.01,.01,74.9,5.36],["key_str_xb8",5.943,.06,-.4396,.01,.02,74.4,27.25],["key_zero_xb1",5.931,.43,-.3998,.01,.01,74.0,5.26]]},
+ "v6":{n:1088,rows:[["int_xb1",6.189,1.25,-.2800,.01,.02,74.7,6.00],["int_xb9",6.179,1.30,-.2740,.01,.01,74.8,33.68],["str_xb1",6.267,1.39,-.1900,.01,.01,75.7,5.85],["str_xb9",6.213,1.86,-.2488,.01,.02,74.7,33.61],["zero_xb1",6.271,1.61,-.2094,.01,.01,75.6,5.62]]},
+ "v7.5":{n:1056,rows:[["int_xb1",7.816,.24,-.0228,.02,.01,105.7,6.24],["int_xb4",7.798,.28,-.0493,.07,.01,105.7,18.33],["str_xb1",7.809,.95,.0103,.01,.01,105.7,6.05],["str_xb4",7.831,.66,.0081,.07,.01,105.7,17.69],["zero_xb1",7.799,.78,.0257,.01,.01,105.7,5.86]]}};
+const REUSE={"v5":97.48,"v6":93.91,"v7.5":66.67,"v8.2":68.75,"v9":93.75};
+const KEYAV={"v5":43.17,"v6":44.01,"v9":49.50};
+const SIZES=[1024,8192,32768,65536];
+const PERF={
+ "v2":{ms:[7.59,76.16,216.26,null],kb:[131.7,105.0,148.0,null]},
+ "v3":{ms:[6.33,46.66,187.22,null],kb:[157.9,171.4,170.9,null]},
+ "v4":{ms:[5.84,43.34,172.60,null],kb:[171.4,184.6,185.4,null]},
+ "v5":{ms:[8.19,77.58,183.98,null],kb:[122.1,103.1,173.9,null],ent:[5.839,5.964,5.982,null]},
+ "v6":{ms:[5.09,41.08,164.77,null],kb:[196.4,194.7,194.2,null],ent:[6.215,6.304,6.318,null]},
+ "v7.5":{ms:[6.73,78.31,262.42,null],kb:[148.6,102.2,121.9,null],ent:[7.794,7.977,7.995,null]},
+ "v9":{ms:[5.62,44.12,175.55,348.09],kb:[178.0,181.3,182.3,183.9],ent:[7.794,7.977,7.995,7.997]}};
+const INIT_MAIN=[807,1688.96,1989.20,1946.42,1847.69,3.28,0.93,7.29,0.03,0.03];
+const INIT_SLOW=[807,1688.96,1989.20,1946.42,1847.69,3696.68,83.29,12.76,16.49,0.03];
+const INIT_NOTE=["Combiner init (sbox 1 114 112)","sbox=1 114 112","sbox=1 114 112","sbox=1 114 112","sbox=1 114 112","Engine; slowest: Kid 3 696.68 ms","Engine; slowest: DB 83.29 ms (sbox=1024)","Packet; slowest: MostSec 12.76 ms","Engine; slowest: Codec 16.49 ms","Engine/Extra/RNG/CustomHash ≈ 0.02–0.03 ms"];
+const XB=[1,4,12,40];
+const KG_BITS={"v1":[256,1024,3072,10240],"v2":[255.1,255.2,254.9,255.1],"v3":[254.9,1022.9,3070.8,10239.0],"v4":[255.2,1023.3,3071.2,10239.0]};
+const KG_MS={"v1":[.09,.03,.04,.13],"v2":[.76,1.69,4.23,12.82],"v3":[.64,1.66,5.02,16.30],"v4":[.64,1.59,5.12,16.23]};
+const OPTI={"v1":[.01,.12],"v2":[.034,.155],"v3":[.030,.135],"v4":[.036,.172]};
+const CACHE={"v3":{cold:.136,warm:.018,x:7.7},"v4":{cold:.112,warm:.002,x:45.4},"v5":{cold:.054,warm:.003,x:18.9},"v6":{cold:.053,warm:.002,x:34.2},"v7.5":{cold:.055,warm:.002,x:34.3}};
+const DEC={"v0.5":3.98,"v1":.05,"v2":.06,"v3":.06,"v4":.06,"v5":.20,"v6":null,"v7.5":.24,"v8.2":null,"v9":null};
+const CODECS=[
+ {n:"v5 STD",raw:352,enc:1023,ent:2.649,lz:9.8,e:.07,d:.20},{n:"v5 PKT",raw:352,enc:1408,ent:2.731,lz:7.7,e:.08,d:.26},
+ {n:"v7.5 PKT",raw:352,enc:1056,ent:2.302,e:.10,d:.24},{n:"v7.5 SEC",raw:352,enc:1056,ent:3.978,e:.07,d:.22},{n:"v7.5 SEP",raw:352,enc:1407,ent:2.538,e:.06,d:.14},
+ {n:"v9 codec+TAC",raw:608,enc:1824}];
+const CATALOG=[
+ ["v0.5","w","SECURITY METRICS","1-bit change avalanche (Hamming) 0.0% — ideal ≈ 50%","No diffusion; stream/substitution-like behaviour."],
+ ["v1","w","METRICS_V1","Avalanche (1-block difference): 0.0%","Same: one bit → one bit."],
+ ["v2","w","STREAM_V2","Same-seed keystream reuse: True (16/16 unique in 16 steps)","Deterministic stream; reuse without nonce/IV is dangerous."],
+ ["v2","w","CIPHER_V2","Stream reuse: plaintext shared prefix=19 → ciphertext shared prefix=19","Keystream reuse leaks directly (XOR-like)."],
+ ["v2","w","METRICS_V2","Avalanche (1-block difference): 0.0%","No diffusion."],
+ ["v2","n","STREAM_V2","xbase=1/4/12/40 → mean bits ≈ 255 (always)","Key bit length does not grow with xbase — fixed in v3."],
+ ["v3","w","STREAM_V3","Same-seed keystream reuse: True","Unchanged."],
+ ["v3","w","CIPHER_V3","Stream reuse: shared prefix 19 → 19","Unchanged."],
+ ["v3","w","METRICS_V3","Avalanche: 0.0%","Unchanged."],
+ ["v4","w","STREAM_V4","Same-seed keystream reuse: True","Unchanged."],
+ ["v4","w","CIPHER_V4","Stream reuse: shared prefix 19 → 19","Unchanged."],
+ ["v4","w","METRICS_V4","Avalanche: 0.0%","Unchanged."],
+ ["v4","w","CIPHER_V4","encrypts:empty_keys → IndexError: list index out of range [SKIP]","Empty key list not validated; edge-case crash."],
+ ["v5","s","ENTROPY_AVALANCHE","STREAM_REUSE byte match: 618/634 (97.48%)","Keystream reuse is almost total leakage."],
+ ["v5","w","ENTROPY_AVALANCHE","5 configs: entB 5.89–5.98; av1b 0.01–0.02%; lag1 ≈ −0.43","Entropy ceiling ≈ log₂62; strong negative autocorrelation (structure)."],
+ ["v6","s","ENTROPY_AVALANCHE","STREAM_REUSE byte match: 324/345 (93.91%)","Leakage continues."],
+ ["v6","w","ENTROPY_AVALANCHE","5 configs: entB 6.18–6.27; bias 1.25–1.86%; lag1 −0.19…−0.28; LZMA 75%","Still compressible (75%)."],
+ ["v7.5","c","MULTI_TAC","TAC tampering not detected! [FAIL]","Tampering undetected → bit-flip / malleability exposure."],
+ ["v7.5","s","CRYPTO_METRICS","STREAM_REUSE byte match: 384/576 (66.67%)","Lower than earlier builds but still high."],
+ ["v7.5","w","CRYPTO_METRICS","5 configs: ent 7.80–7.83; av1b 0.01–0.07%; LZMA 105.7%","Entropy/compression fixed; diffusion still absent."],
+ ["v8.2","s","CACHE_REUSE","STREAM_REUSE byte match: 440/640 (68.75%)","Reuse leakage persists."],
+ ["v8.2","s","MODES_V82","enc_iv8: lag1 +0.5815, LZMA 90.9%","IV8 mode shows periodic structure."],
+ ["v8.2","c","MODES_V82","raw_ecb: ent 3.784 (= plaintext), χ² 24 934, bias 17.5%","Pure substitution — no cryptographic protection."],
+ ["v8.2","w","MODES_V82","enc_iv1 / chain: av1b ≈ 0.01–0.02% (chain avMid 5.08%)","No avalanche / only forward propagation."],
+ ["v8.2","w","PARALLEL_V82","Loopback=False (7.6 ms) | err=None","Network loopback test fails silently."],
+ ["v9","s","CIPHER_MATRIX","STREAM_REUSE match: 1920/2048 (93.75%)","Regression: was 68.75% in v8.2."],
+ ["v9","s","CIPHER_MATRIX","enc_iv8: lag1 +0.6066, LZMA 78.1%; enc_iv64: lag1 +0.6553, χ² 1081.5, LZMA 35.7%","Short-IV modes show clear periodic structure."],
+ ["v9","c","CIPHER_MATRIX","raw_ecb: ent 3.835, χ² 59 733, LZMA 3.6%","Pure substitution; patterns leak."],
+ ["v9","w","CIPHER_MATRIX","enc_iv1 / chain: av1b ≈ 0%; chain avMid 8.12%","Default mode has no avalanche."],
+ ["v9","w","NET_ENDURANCE","Loopback=False (11.8 ms) | err=None","Second consecutive silent network failure."],
+ ["v9","w","LERANDOM_V9","sample_bug_check → UnboundLocalError: 'n' [SKIP]","Software bug inside LeRandom.sample."]
+];
+
+const entMean=V.map(v=>mean(ENT_CFG[v]));
+const entMin=V.map(v=>Math.min(...ENT_CFG[v])),entMax=V.map(v=>Math.max(...ENT_CFG[v]));
+const entDefault={"v0.5":5.95,"v1":5.95,"v2":5.95,"v3":5.95,"v4":5.95,"v5":CFG.v5.rows[0][1],"v6":CFG.v6.rows[0][1],"v7.5":CFG["v7.5"].rows[0][1],"v8.2":7.843,"v9":7.938};
+const avDefault=[0,0,0,0,0,.02,.01,.02,.02,0];
+const avBest=[0,0,0,0,0,.02,.01,.07,50.51,50.01];
+const lzDefault=[null,19.6,10.6,10.6,10.6,74.1,74.7,105.7,104.7,102.0];
+const lzWorst=[null,19.6,10.6,10.6,10.6,73.8,74.7,105.7,90.9,35.7];
+const acDefault=[null,null,null,null,null,-.4412,-.28,-.0228,.0050,.0054];
+const thr32={"v2":148.0,"v3":170.9,"v4":185.4,"v5":173.9,"v6":194.2,"v7.5":121.9,"v9":182.3};
+thr32["v8.2"]=kbps(1280,7.69);
+
+const AX=["Entropy","Diffusion (best)","Key avalanche","Stream-reuse resistance","Incompressibility","Integrity","Speed"];
+function scoreOf(v,i){
+  const E=entDefault[v]/8*100;
+  const D=clamp(avBest[i]/50*100,0,100);
+  const K=KEYAV[v]!=null?clamp(KEYAV[v]/50*100,0,100):null;
+  const R=REUSE[v]!=null?100-REUSE[v]:(["v2","v3","v4"].includes(v)?0:null);
+  const C=lzDefault[i]!=null?clamp(lzDefault[i],0,100):null;
+  const I={"v6":100,"v7.5":0,"v8.2":100,"v9":100}[v]??null;
+  const Sp=thr32[v]!=null?clamp(thr32[v]/200*100,0,100):null;
+  return [E,D,K,R,C,I,Sp]}
+const SCORES=V.map((v,i)=>scoreOf(v,i));
+const KOI=SCORES.map(s=>{const a=s.filter(x=>x!=null);return mean(a)});
+const COV=SCORES.map(s=>s.filter(x=>x!=null).length);
+
+/* ===== HERO ===== */
+fig('hero',{full:true,title:'Ciphertext entropy across versions',sub:'Shannon entropy per byte (bits). Band: min–max across configurations of that version.',h:w=>w<560?300:360,
+ legend:[{c:'var(--s1)',n:'Ciphertext (mean)',k:'ln'},{c:'color-mix(in srgb,var(--s1) 28%,transparent)',n:'min–max band'},{c:'var(--ink3)',n:'Plaintext (reference)',k:'ln'},{n:'Ideal bounds',k:'ds'}],
+ draw:(svg,w,h)=>lineChart(svg,w,h,{cats:V,yMin:2,yMax:8.3,ticks:[2,3,4,5,6,7,8],fmt:F1,tickFmt:v=>F(v,0),yTitle:'bit / byte',rm:72,
+  series:[{name:'Plaintext',color:'var(--ink3)',vals:V.map(v=>PLAIN_ENT[v]),dash:'4 4',w:1.5,r:2.4},
+          {name:'Ciphertext',color:'var(--s1)',vals:entMean,band:[entMin,entMax],w:2.6,r:4.2}],
+  ideal:[{y:8,label:'ideal 8.000 (infinite sample)',left:true},{y:Math.log2(62),label:'log₂62 = 5.954 (62-symbol alphabet ceiling)'}],
+  tipFmt:v=>F3(v),unit:' bit/B'}),
+ table:()=>({head:['Version','Plain','Cipher mean','Min','Max'],rows:V.map((v,i)=>[v,F3(PLAIN_ENT[v]),F3(entMean[i]),F3(entMin[i]),F3(entMax[i])])}),
+ note:'<b>Reading:</b> v0.5–v4 sit at 5.95, which coincides with log₂(62)=5.954 — output is almost certainly constrained to a 62-symbol alphabet (inference; the logs do not name the alphabet). From v7.5 the output opens to the full byte range and approaches 8 bits.'});
+
+/* ===== SCORECARD ===== */
+const IC={g:'✓',w:'▲',s:'◆',c:'✗',n:'–'};
+function cell(v,s,sub){return {v,s,sub}}
+const NA=cell('—','n');
+const rowsSC=[
+ {g:'Correctness'},
+ {n:'Encrypt→decrypt round-trip',h:'round-trip',c:['30/30','4/4','4/4','4/4','4/4','✓','✓','✓','✓','✓'].map(x=>cell(x,'g'))},
+ {g:'Statistical quality'},
+ {n:'Byte entropy',h:'bit/byte · ideal ≈ 8',c:V.map(v=>{const e=entDefault[v];return cell(F2(e),e>=7.75?'g':e>=6.5?'w':'s')})},
+ {n:'Finite-sample entropy gap',h:'measured − expected (bits)',c:V.map((v,i)=>{const n={"v7.5":1056,"v8.2":1280,"v9":3072}[v];if(!n)return NA;const d=entDefault[v]-idealEnt(n);return cell((d>0?'+':'')+F3(d),Math.abs(d)<.03?'g':'w')})},
+ {n:'Lag-1 autocorrelation',h:'ideal ≈ 0 (|ac|<0.06)',c:acDefault.map(a=>a==null?NA:cell((a>0?'+':'')+F3(a),Math.abs(a)<.06?'g':Math.abs(a)<.15?'w':'s'))},
+ {n:'Compressibility (LZMA)',h:'≥ 100% = incompressible',c:lzDefault.map(a=>a==null?NA:cell('%'+F1(a),a>=100?'g':a>=90?'w':'s'))},
+ {n:'χ² (255 df)',h:'expected ≈ 255 (211–299)',c:V.map(v=>{const r=MODES[v]?.rows[0];return r?cell(F1(r.chi),r.chi>=211&&r.chi<=299?'g':'s'):NA})},
+ {g:'Diffusion'},
+ {n:'1-bit plaintext avalanche · default',h:'ideal ≈ 50%',c:avDefault.map(a=>cell('%'+F2(a),a>=45?'g':a>=10?'w':'s'))},
+ {n:'1-bit plaintext avalanche · best mode',h:'armor / hard / sde_l1',c:avBest.map(a=>cell('%'+F2(a),a>=45?'g':a>=10?'w':'s'))},
+ {n:'Key avalanche',h:'1-character seed difference',c:V.map(v=>KEYAV[v]==null?NA:cell('%'+F2(KEYAV[v]),KEYAV[v]>=45?'g':KEYAV[v]>=35?'w':'s'))},
+ {g:'Security properties'},
+ {n:'Keystream reuse leakage',h:'matching-byte % (lower = better)',c:V.map(v=>REUSE[v]!=null?cell('%'+F2(REUSE[v]),REUSE[v]<=5?'g':REUSE[v]<=50?'w':REUSE[v]<80?'s':'c'):(["v2","v3","v4"].includes(v)?cell('19 B prefix','c'):NA))},
+ {n:'Integrity (MAC/TAC tampering)',h:'was tampering rejected?',c:[NA,NA,NA,NA,NA,NA,cell('MAC ✓','g'),cell('TAC ✗','c'),cell('TAC ✓','g'),cell('TAC ✓','g')]},
+ {g:'Performance & hygiene'},
+ {n:'Throughput (32 KB, Python)',h:'KB/s · v8.2: derived from 1.25 KB',c:V.map(v=>thr32[v]==null?NA:cell(F1(thr32[v]),thr32[v]>=150?'g':thr32[v]>=100?'w':'s'))},
+ {n:'Main engine init',h:'ms',c:INIT_MAIN.map(x=>cell(F2(x),x<=50?'g':x<=500?'w':'s'))},
+ {n:'Cache speedup',h:'cold / warm',c:V.map(v=>CACHE[v]?cell(F1(CACHE[v].x)+'×',CACHE[v].x>=15?'g':'w'):NA)},
+ {n:'SKIP / FAIL (test hygiene)',h:'count',c:V.map((v,i)=>{const k=CNT.skip[i]+CNT.fail[i];return cell(k?String(k):'0',CNT.fail[i]?'c':k?'w':'g')})}
+];
+(function(){
+  let h=`<table><thead><tr><th>Metric</th>${V.map(v=>`<th title="${VNAME[v]}">${v}</th>`).join('')}</tr></thead><tbody>`;
+  rowsSC.forEach(r=>{if(r.g){h+=`<tr class="grp"><td colspan="11">${r.g}</td></tr>`;return}
+    h+=`<tr><td>${r.n}<small>${r.h}</small></td>${r.c.map(c=>`<td class="${c.s}"><span class="v">${c.v}</span><span class="i">${c.s==='n'?'':IC[c.s]}</span></td>`).join('')}</tr>`});
+  h+='</tbody></table>';$('#scorecard-table').innerHTML=h})();
+
+fig('karne',{title:'Version profiles (v5 → v9)',sub:'Seven axes normalised to 0–100; unmeasured axes are drawn as 0 and noted in the tooltip.',h:w=>Math.min(480,Math.max(340,w*.85)),
+ legend:['v5','v6','v7.5','v8.2','v9'].map((v,i)=>({c:SC[i],n:v})),
+ draw:(svg,w,h)=>radar(svg,w,h,{axes:AX,series:['v5','v6','v7.5','v8.2','v9'].map((v,i)=>({name:v,color:SC[i],vals:SCORES[V.indexOf(v)]}))}),
+ table:()=>({head:['Version',...AX],rows:V.map((v,i)=>[v,...SCORES[i].map(x=>x==null?null:F1(x))])}),
+ note:'<b>Normalisation:</b> Entropy = ent/8; Diffusion = best-mode avalanche/50; Key avalanche = avalanche/50; Stream-reuse = 100 − match%; Incompressibility = min(LZMA%,100); Integrity = tamper rejection (0/100); Speed = KB/s ÷ 200.'});
+fig('karne',{title:'Maturity index',sub:'Arithmetic mean of measured axes (0–100). Number of measured axes is in the tooltip.',h:300,
+ draw:(svg,w,h)=>barChart(svg,w,h,{cats:V,yMin:0,yMax:100,fmt:v=>F(v,0),series:[{name:'Index',color:'var(--s1)',vals:KOI}],tipExtra:i=>`${COV[i]}/7 axes measured`,tipFmt:F1}),
+ table:()=>({head:['Version','Index','Axes measured'],rows:V.map((v,i)=>[v,F1(KOI[i]),COV[i]+'/7'])}),
+ note:'<b>Warning:</b> v0.5–v4 were measured on only 2–4 axes; missing data can inflate or deflate the average. The index is a heuristic trend summary, not a security score.'});
+
+/* ===== TESTS ===== */
+fig('testler',{title:'Distribution of test outcomes',sub:'Per-line [PASS]/[WARN]/[FAIL]/[SKIP]; [INFO] measurement lines are not shown separately.',h:320,
+ legend:[{c:'var(--good)',n:'PASS'},{c:'var(--warn)',n:'WARN'},{c:'var(--crit)',n:'FAIL'},{c:'var(--ink3)',n:'SKIP'}],
+ draw:(svg,w,h)=>barChart(svg,w,h,{cats:V,stack:true,yMin:0,yMax:28,series:[{name:'PASS',color:'var(--good)',vals:CNT.pass},{name:'WARN',color:'var(--warn)',vals:CNT.warn,dark:true},{name:'FAIL',color:'var(--crit)',vals:CNT.fail},{name:'SKIP',color:'var(--ink3)',vals:CNT.skip}],fmt:v=>F(v,0),tipExtra:i=>`INFO: ${CNT.info[i]}`}),
+ table:()=>({head:['Version','PASS','WARN','FAIL','SKIP','INFO'],rows:V.map((v,i)=>[v,CNT.pass[i],CNT.warn[i],CNT.fail[i],CNT.skip[i],CNT.info[i]])}),
+ note:'Each version’s OZET summary was checked against the raw tag counts: 10/10 exact matches.'});
+const passRate=V.map((v,i)=>100*CNT.pass[i]/(CNT.pass[i]+CNT.warn[i]+CNT.fail[i]+CNT.skip[i]));
+fig('testler',{title:'PASS rate falls — because the tests got harder',sub:'PASS ÷ (PASS+WARN+FAIL+SKIP)',h:320,
+ draw:(svg,w,h)=>barChart(svg,w,h,{cats:V,yMin:0,yMax:100,series:[{name:'PASS rate',color:'var(--s3)',vals:passRate}],fmt:v=>F(v,0),vfmt:v=>'%'+F(v,0),tipFmt:F1,unit:' %'}),
+ table:()=>({head:['Version','PASS %'],rows:V.map((v,i)=>[v,F1(passRate[i])])}),
+ note:'<b>Note:</b> The drop from v7.5 to v9 is not a regression: entropy, χ², multi-mode and network tests were added; many new WARNs simply made old weaknesses (avalanche, keystream reuse) visible.'});
+
+const FAM=[["Codec round-trip",[1,1,1,1,1,1,1,1,1,1]],["Key generation / scaling",[1,1,1,1,1,0,1,0,0,0]],["Byte entropy",[1,1,1,1,1,1,1,1,1,1]],["1-bit plaintext avalanche",[1,1,1,1,1,1,1,1,1,1]],["Key avalanche",[0,0,0,0,0,1,1,0,0,1]],["Keystream reuse",[0,0,1,1,1,1,1,1,1,1]],["LZMA compressibility",[1,1,1,1,1,1,1,1,1,1]],["Autocorrelation + monobit bias",[0,0,0,0,0,1,1,1,1,1]],["χ² (chi-square)",[0,0,0,0,0,0,0,0,1,1]],["Throughput / stress",[1,0,1,1,1,1,1,1,0,1]],["Cache",[0,0,0,1,1,1,1,1,0,0]],["Multi-key / multi-mode",[0,0,0,0,1,1,0,1,1,1]],["MAC / TAC integrity",[0,0,0,0,0,0,1,1,1,1]],["Network / parallel",[0,0,0,0,0,0,0,0,1,1]],["Custom hash · LeRandom",[0,0,0,0,0,0,0,0,0,1]],["Chaos · DB · converters",[0,0,0,0,0,0,1,0,0,0]]];
+$('#coverage').innerHTML=`<table><thead><tr><th>Test family</th>${V.map(v=>`<th>${v}</th>`).join('')}</tr></thead><tbody>${FAM.map(f=>`<tr><td>${f[0]}</td>${f[1].map(x=>x?'<td class="g"><span class="v">✓</span></td>':'<td class="n"><span class="v">–</span></td>').join('')}</tr>`).join('')}</tbody></table>`;
+
+/* ===== ENTROPY ===== */
+const SZ=[512,1024,2048,4096,8192,16384,32768,65536],SZL=['512 B','1 KB','2 KB','4 KB','8 KB','16 KB','32 KB','64 KB'];
+const pick=(arr4)=>SZ.map(s=>{const i=SIZES.indexOf(s);return i<0?null:arr4[i]});
+fig('entropi',{title:'Entropy versus message size',sub:'Dashed line: expected entropy of random data 8 − 255/(2N·ln2). Short messages cannot reach 8.000.',h:340,
+ legend:[{c:SC[3],n:'v5',k:'ln'},{c:SC[1],n:'v6',k:'ln'},{c:SC[0],n:'v7.5 ≡ v9',k:'ln'},{n:'ideal random',k:'ds'}],
+ draw:(svg,w,h)=>lineChart(svg,w,h,{cats:SZL,yMin:5,yMax:8.2,ticks:[5,5.5,6,6.5,7,7.5,8],fmt:F3,tickFmt:F1,yTitle:'bit / byte',rm:64,
+  series:[{name:'ideal',color:'var(--ink3)',vals:SZ.map(idealEnt),dash:'5 4',w:1.5,r:2},{name:'v5',color:SC[3],vals:pick(PERF.v5.ent)},{name:'v6',color:SC[1],vals:pick(PERF.v6.ent)},{name:'v7.5 / v9',color:SC[0],vals:pick(PERF.v9.ent)}]}),
+ table:()=>({head:['Size','Ideal','v5','v6','v7.5','v9'],rows:SZ.map((s,i)=>[SZL[i],F3(idealEnt(s)),F3(pick(PERF.v5.ent)[i]),F3(pick(PERF.v6.ent)[i]),F3(pick(PERF["v7.5"].ent)[i]),F3(pick(PERF.v9.ent)[i])])}),
+ note:'<b>Finding:</b> v7.5/v9 measurements (1 KB: 7.794 · 8 KB: 7.977 · 32 KB: 7.995 · 64 KB: 7.997) track the ideal curve within ±0.03 bit (ideal: 7.820 · 7.978 · 7.994 · 7.997). v5/v6 plateau near 6.3 regardless of size.'});
+{
+  const pts=[];const colM={"enc_iv1":0,"enc_iv8":1,"enc_iv64":2,"chain":3,"armor":4,"hard":5,"sde_l1":6};
+  CFG["v7.5"].rows.forEach((r,j)=>pts.push({x:(j-2)*.08,y:r[1]-idealEnt(1056),color:SC[0],tip:`<b>v7.5 · ${r[0]}</b><br>measured ${F3(r[1])}<br>expected ${F3(idealEnt(1056))} (N=1056)`}));
+  ["v8.2","v9"].forEach((v,vi)=>MODES[v].rows.filter(r=>r.m!=='raw_ecb').forEach(r=>{const d=r.ent-idealEnt(MODES[v].n);
+    pts.push({x:vi+1+(colM[r.m]-3)*.07,y:d,color:SC[colM[r.m]],label:(Math.abs(d)>.05?r.m:null),dx:-8,anchor:'end',tip:`<b>${v} · ${r.m}</b><br>measured ${F3(r.ent)}<br>expected ${F3(idealEnt(MODES[v].n))} (N=${MODES[v].n})<br>gap ${d>0?'+':''}${F3(d)}`})}));
+  fig('entropi',{title:'Gap from expected entropy',sub:'Measured − finite-sample expectation (bits). Near zero = indistinguishable from random.',h:340,
+   legend:Object.keys(colM).map(k=>({c:SC[colM[k]],n:k})),
+   draw:(svg,w,h)=>scatter(svg,w,h,{x0:-.5,x1:2.5,xcats:['v7.5','v8.2','v9'],xticks:[0,1,2],y0:-.28,y1:.08,yticks:[-.25,-.2,-.15,-.1,-.05,0,.05],fmt:F2,yTitle:'measured − expected (bits)',band:{y0:-.03,y1:.03,label:'±0.03 bit'},ideal:[{y:0,label:'',left:true}],points:pts.map(p=>({...p,x:p.x}))}),
+   table:()=>({head:['Point','Gap (bits)'],rows:pts.map(p=>[p.tip.replace(/<br>/g,' · ').replace(/<[^>]+>/g,''),F3(p.y)])}),
+   note:'raw_ecb (off-scale: −4.1 bits) is omitted. <b>enc_iv64</b> is the only clear outlier at about −0.19 bits; armor and hard sit slightly above expectation.'});
+}
+
+/* ===== DIFFUSION ===== */
+fig('difuzyon',{title:'How many ciphertext bits flip when one plaintext bit flips?',sub:'1-bit avalanche (%). Ideal ≈ 50%. “Best mode”: armor / hard / sde_l1.',h:340,
+ legend:[{c:'var(--s2)',n:'Default mode'},{c:'var(--s1)',n:'Best mode'}],
+ draw:(svg,w,h)=>barChart(svg,w,h,{cats:V,yMin:0,yMax:60,ticks:[0,10,20,30,40,50,60],fmt:v=>F(v,0),vfmt:v=>F(v,2),yTitle:'% bits flipped',series:[{name:'Default',color:'var(--s2)',vals:avDefault},{name:'Best mode',color:'var(--s1)',vals:avBest}],ideal:[{y:50,label:'ideal 50%',left:true}],tipFmt:F2,unit:' %',labelIf:v=>v>=1}),
+ table:()=>({head:['Version','Default %','Best mode %'],rows:V.map((v,i)=>[v,F2(avDefault[i]),F2(avBest[i])])}),
+ note:'Bars below 1% omit labels (≈ 0); values are in tooltips and the table. <b>Finding:</b> Through v7.5 every default mode is 1 bit → 1 bit (≈ 0.01–0.07%). That is expected for a pure XOR-stream construction; without integrity (v7.5 TAC FAIL) it enables bit-flip attacks. Real diffusion first appears with v8.2 armor/hard.'});
+fig('difuzyon',{title:'Key avalanche: 1-character seed difference',sub:'Fraction of ciphertext bits that change when the key/seed changes (%).',h:340,
+ draw:(svg,w,h)=>barChart(svg,w,h,{cats:V,yMin:0,yMax:60,ticks:[0,10,20,30,40,50,60],fmt:v=>F(v,0),vfmt:v=>F(v,2),yTitle:'% bits flipped',series:[{name:'Key avalanche',color:'var(--s3)',vals:V.map(v=>KEYAV[v]??null)}],ideal:[{y:50,label:'ideal 50%',left:true}],tipFmt:F2,unit:' %'}),
+ table:()=>({head:['Version','Key avalanche %'],rows:V.map(v=>[v,KEYAV[v]==null?null:F2(KEYAV[v])])}),
+ note:'Only v5, v6 and v9 were tested (43.17 → 44.01 → 49.50). v0.5 reported only a raw key(‘password’) vs key(‘password1’) difference (282 923 121); that cannot be compared as a percentage.'});
+['v8.2','v9'].forEach(v=>fig('difuzyon',{title:`${v}: avalanche by mode`,sub:'1-bit and mid-bit change (%). Only armor, hard and sde_l1 achieve full diffusion; chain shows partial forward propagation.',h:300,
+ legend:[{c:'var(--s1)',n:'Last byte, 1 bit'},{c:'var(--s2)',n:'Middle byte'}],
+ draw:(svg,w,h)=>barChart(svg,w,h,{cats:MODES[v].rows.map(r=>r.m),yMin:0,yMax:60,ticks:[0,10,20,30,40,50,60],fmt:v=>F(v,0),vfmt:v=>F(v,1),yTitle:'% bits flipped',series:[{name:'1 bit (av1b)',color:'var(--s1)',vals:MODES[v].rows.map(r=>r.av1)},{name:'mid (avMid)',color:'var(--s2)',vals:MODES[v].rows.map(r=>r.avm)}],ideal:[{y:50,label:'ideal 50%',left:true}],tipFmt:F2,unit:' %',labelIf:v=>v>=1}),
+ table:()=>({head:['Mode','av1b %','avMid %'],rows:MODES[v].rows.map(r=>[r.m,F2(r.av1),F2(r.avm)])})}));
+
+/* ===== STATISTICS ===== */
+const MODEN=['enc_iv1','enc_iv8','enc_iv64','raw_ecb','chain','armor','hard','sde_l1'];
+const mv=(v,k)=>MODEN.map(m=>{const r=MODES[v].rows.find(x=>x.m===m);return r?r[k]:null});
+fig('istatistik',{title:'Chi-square (χ²) byte-distribution test',sub:'255 degrees of freedom: random data ≈ 255; 95% interval ≈ 211–299. Log scale.',h:340,
+ legend:[{c:'var(--s1)',n:'v8.2 (N=1280)'},{c:'var(--s2)',n:'v9 (N=3072)'},{c:'var(--s3)',n:'95% randomness band'}],
+ draw:(svg,w,h)=>barChart(svg,w,h,{cats:MODEN,log:true,yMin:100,yMax:100000,fmt:F,yTitle:'χ² (log)',series:[{name:'v8.2',color:'var(--s1)',vals:mv('v8.2','chi')},{name:'v9',color:'var(--s2)',vals:mv('v9','chi')}],band:{y0:211,y1:299},vfmt:v=>F(v,0),labels:true,rot:true}),
+ table:()=>({head:['Mode','v8.2 χ²','v9 χ²'],rows:MODEN.map((m,i)=>[m,F1(mv('v8.2','chi')[i]),F1(mv('v9','chi')[i])])}),
+ note:'<b>Finding:</b> enc_iv1, chain, armor, hard and sde_l1 sit inside the band. enc_iv8 (v8.2: 323) is slightly outside; v9 enc_iv64 (1 081) and raw_ecb (24 934 / 59 733) are clearly non-uniform.'});
+{
+  const pts=[];
+  const cls=(m)=>m==='raw_ecb'?['var(--s8)','ECB']:/iv(8|64)/.test(m)?['var(--s2)','IV8/IV64']:['var(--s1)','normal'];
+  Object.entries(CFG).forEach(([v,c])=>c.rows.forEach(r=>pts.push({v,l:r[0],x:V.indexOf(v),ac:r[3],bias:r[2],k:'normal'})));
+  ['v8.2','v9'].forEach(v=>MODES[v].rows.forEach(r=>pts.push({v,l:r.m,x:V.indexOf(v),ac:r.ac,bias:r.bias,k:cls(r.m)[1]})));
+  const jit=(p,i)=>((i*37)%11-5)*.035;
+  const colK={normal:'var(--s1)','IV8/IV64':'var(--s2)',ECB:'var(--s8)'};
+  const P=pts.map((p,i)=>({...p,x:p.x-5+jit(p,i),color:colK[p.k]}));
+  fig('istatistik',{title:'Lag-1 autocorrelation',sub:'Linear dependence between consecutive bytes. Ideal ≈ 0.',h:360,
+   legend:[{c:'var(--s1)',n:'normal mode / config'},{c:'var(--s2)',n:'IV8 · IV64'},{c:'var(--s8)',n:'raw_ecb'},{c:'var(--s3)',n:'≈ 95% band (±0.06)'}],
+   draw:(svg,w,h)=>scatter(svg,w,h,{x0:-.6,x1:4.6,xcats:V.slice(5),xticks:[0,1,2,3,4],y0:-.6,y1:.8,yticks:[-.6,-.4,-.2,0,.2,.4,.6,.8],fmt:F1,yTitle:'ac₁',band:{y0:-.06,y1:.06},points:P.map(p=>({x:p.x,y:p.ac,color:p.color,r:5,tip:`<b>${p.v} · ${p.l}</b><br>ac₁ = ${p.ac>0?'+':''}${F3(p.ac)}`}))}),
+   table:()=>({head:['Version','Configuration','ac₁'],rows:pts.map(p=>[p.v,p.l,F3(p.ac)])}),
+   note:'<b>Finding:</b> v5 (−0.44) and v6 (−0.19…−0.28) carry strong negative autocorrelation — structure remains. From v7.5 the values fall inside the band. In v8.2/v9, <b>IV8 (+0.58/+0.61)</b> and <b>IV64 (+0.66)</b> show positive structure.'});
+  fig('istatistik',{title:'Monobit bias',sub:'Bit imbalance (%). Lower is better. Log scale.',h:360,
+   legend:[{c:'var(--s1)',n:'normal'},{c:'var(--s2)',n:'IV8 · IV64'},{c:'var(--s8)',n:'raw_ecb'}],
+   draw:(svg,w,h)=>scatter(svg,w,h,{x0:-.6,x1:4.6,xcats:V.slice(5),xticks:[0,1,2,3,4],ylog:true,y0:.01,y1:100,fmt:F,yTitle:'bias % (log)',points:P.map(p=>({x:p.x,y:p.bias,color:p.color,r:5,tip:`<b>${p.v} · ${p.l}</b><br>bias = ${F2(p.bias)}%`}))}),
+   table:()=>({head:['Version','Configuration','bias %'],rows:pts.map(p=>[p.v,p.l,F2(p.bias)])}),
+   note:'Excluding ECB, all configurations sit between 0.03% and 3%. v8.2 raw_ecb is the outlier at 17.5%.'});
+}
+fig('istatistik',{title:'Compressibility: LZMA(cipher) ÷ cipher',sub:'≥ 100% = incompressible (ideal). “Worst mode”: the most compressible non-ECB mode of that version.',h:340,
+ legend:[{c:'var(--s1)',n:'Default',k:'ln'},{c:'var(--s2)',n:'Worst mode',k:'ln'}],
+ draw:(svg,w,h)=>lineChart(svg,w,h,{cats:V,yMin:0,yMax:115,ticks:[0,25,50,75,100],fmt:v=>'%'+F(v,0),yTitle:'LZMA ratio',rm:68,series:[{name:'Default',color:'var(--s1)',vals:lzDefault},{name:'Worst',color:'var(--s2)',vals:lzWorst,dash:'5 4'}],ideal:[{y:100,label:'incompressible = 100%',left:true}],tipFmt:F1,unit:' %'}),
+ table:()=>({head:['Version','Default %','Worst mode %'],rows:V.map((v,i)=>[v,F1(lzDefault[i]),F1(lzWorst[i])])}),
+ note:'v0.5 did not report LZMA sizes as a ratio and is omitted. In v1–v4 ciphertext compresses to 10–20% (strong repetition). v9 enc_iv64 still compresses to 35.7%.'});
+
+/* ===== STREAM ===== */
+const RV=['v5','v6','v7.5','v8.2','v9'];
+fig('akis',{title:'Keystream reuse: matching-byte rate',sub:'When the same keystream is used on two messages, the percentage of ciphertext bytes that match (as defined by the test). Lower is better.',h:320,legend:[{n:'chance level ≈ 0.4% (1/256)',k:'ds'}],
+ draw:(svg,w,h)=>barChart(svg,w,h,{cats:RV,yMin:0,yMax:110,ticks:[0,25,50,75,100],fmt:v=>F(v,0),vfmt:v=>'%'+F(v,2),yTitle:'% matching bytes',series:[{name:'Match',color:'var(--s8)',vals:RV.map(v=>REUSE[v])}],ideal:[{y:.4,label:''}],tipFmt:F2,unit:' %'}),
+ table:()=>({head:['Version','Match %'],rows:RV.map(v=>[v,F2(REUSE[v])])}),
+ note:'<b>Finding:</b> v9 at 93.75% is a regression from the ≈67–69% of v7.5/v8.2. v2–v4 report a shared prefix instead of a percentage: 19-byte plaintext prefix → 19-byte ciphertext prefix (total leak). Key/seed must never be reused; a nonce is mandatory.'});
+{
+  const pts=[];MODEN.forEach((m,mi)=>['v8.2','v9'].forEach((v,vi)=>{const r=MODES[v].rows.find(x=>x.m===m);if(!r)return;
+    const c=m==='raw_ecb'?'var(--s8)':/iv(8|64)/.test(m)?'var(--s2)':'var(--s1)';
+    pts.push({x:r.ac,y:r.lz,color:c,hollow:v==='v8.2',r:6.5,label:(v==='v9'&&!/^(enc_iv1|chain|armor|hard|sde_l1)$/.test(m))?m:(v==='v9'&&m==='sde_l1'?'iv1 · chain · armor · hard · sde_l1':null),dx:m==='sde_l1'?-4:8,dy:m==='sde_l1'?24:3.5,tip:`<b>${v} · ${m}</b><br>ac₁ = ${r.ac>0?'+':''}${F3(r.ac)}<br>LZMA = ${F1(r.lz)}%<br>χ² = ${F1(r.chi)}`})}));
+  fig('akis',{title:'Structure map: autocorrelation × compressibility',sub:'Upper-right corner (ac₁≈0, LZMA ≥ 100%) = structure-free. Filled points = v9, hollow = v8.2.',h:360,
+   legend:[{c:'var(--s1)',n:'iv1 · chain · armor · hard · sde_l1'},{c:'var(--s2)',n:'IV8 · IV64'},{c:'var(--s8)',n:'raw_ecb'}],
+   draw:(svg,w,h)=>scatter(svg,w,h,{x0:-.45,x1:.75,y0:0,y1:115,xticks:[-.4,-.2,0,.2,.4,.6],xfmt:F1,yticks:[0,25,50,75,100],fmt:v=>'%'+F(v,0),xTitle:'lag-1 autocorrelation',yTitle:'LZMA ratio',band:{y0:100,y1:115,label:''},points:pts}),
+   table:()=>({head:['Point','ac₁','LZMA %'],rows:pts.map(p=>[p.tip.split('<br>')[0].replace(/<[^>]+>/g,''),F3(p.x),F1(p.y)])}),
+   note:'<b>Reading:</b> six modes cluster in the ideal corner; IV8/IV64 show both positive autocorrelation and compressibility — statistical evidence that short IV fields leave periodic structure (root cause cannot be diagnosed from the test logs alone).'});
+}
+
+/* ===== INTEGRITY / HASH / RNG ===== */
+fig('butunluk',{title:'Custom hash: avalanche',sub:'Fraction of output bits that change when one input bit flips (%). Ideal ≈ 50%.',h:300,
+ draw:(svg,w,h)=>barChart(svg,w,h,{cats:['CustomHash(sum)','CustomHash(mul)'],yMin:0,yMax:70,ticks:[0,10,20,30,40,50,60,70],fmt:v=>F(v,0),vfmt:v=>'%'+F(v,2),yTitle:'% bits flipped',series:[{name:'Avalanche',color:'var(--s7)',vals:[54.30,49.41]}],ideal:[{y:50,label:'ideal 50%',left:true}],tipFmt:F2,unit:' %',tipExtra:i=>['bit coverage 509/511 · 0.57 / 0.49 ms','bit coverage 512/512 · 2.32 / 2.31 ms'][i]}),
+ table:()=>({head:['Hash','Avalanche %','Bit coverage','Time (ms)'],rows:[['sum','54.30','509/511','0.57 / 0.49'],['mul','49.41','512/512','2.32 / 2.31']]}),
+ note:'<b>Finding:</b> the mul variant is very close to ideal (49.41%); sum is 4.3 points off and affects only 509 of 511 bits. mul is ≈ 4.7× slower.'});
+fig('butunluk',{title:'hashard: output bit length',sub:'Bit length of hashard output for five inputs — not fixed.',h:300,
+ draw:(svg,w,h)=>barChart(svg,w,h,{cats:['alpha','beta','gamma','delta','epsilon'],yMin:500,yMax:570,ticks:[500,520,540,560],fmt:v=>F(v,0),series:[{name:'Bits',color:'var(--s7)',vals:[536,525,533,543,553]}],unit:' bit',tipExtra:i=>['0.15','0.08','0.08','0.09','0.15'][i]+' ms'}),
+ table:()=>({head:['Input','Bits','ms'],rows:[['alpha',536,'0.15'],['beta',525,'0.08'],['gamma',533,'0.08'],['delta',543,'0.09'],['epsilon',553,'0.15']]}),
+ note:'5/5 inputs unique (PASS). Output length varies with the input between 525 and 553 bits; variable length can leak information about the input.'});
+$('#lerandom').innerHTML=tableHTML({head:['LeRandom · 4 KB stream','Measured','Expected / threshold','Status'],rows:[
+ ['Byte entropy',F3(7.956),F3(idealEnt(4096))+' (finite-sample)','✓'],['χ² (255 df)',F1(251.5),'211–299','✓'],['Lag-1 autocorrelation','+0.011','|ac| < 0.031 (±2/√4096)','✓'],['Monobit bias','1.31%','—','watch'],['sample() error check','UnboundLocalError','error-free','✗ SKIP']]});
+
+/* ===== PERFORMANCE ===== */
+const PV=['v2','v3','v4','v5','v6','v7.5','v9'];const PL=['1 KB','8 KB','32 KB','64 KB'];
+const PCOL={v2:SC[0],v3:SC[1],v4:SC[2],v5:SC[3],v6:SC[4],"v7.5":SC[5],v9:SC[6]};
+fig('performans',{title:'Throughput (KB/s) by message size',sub:'Python reference implementation; single thread. Higher is better.',h:360,
+ legend:PV.map(v=>({c:PCOL[v],n:v,k:'ln'})),
+ draw:(svg,w,h)=>lineChart(svg,w,h,{cats:PL,yMin:80,yMax:210,ticks:[80,100,120,140,160,180,200],fmt:F1,tickFmt:v=>F(v,0),yTitle:'KB/s',rm:48,series:PV.map(v=>({name:v,color:PCOL[v],vals:PERF[v].kb}))}),
+ table:()=>({head:['Version',...PL],rows:PV.map(v=>[v,...PERF[v].kb.map(x=>x==null?null:F1(x))])}),
+ note:'<b>Finding:</b> v6 is the fastest (≈ 194–196 KB/s, size-independent); v7.5 is the slowest (102–149 KB/s). v9 scales linearly at 183.9 KB/s on 64 KB (O(n)).'});
+fig('performans',{title:'Latency (ms) by message size',sub:'Encryption time, log-log. Slope 1 = linear scaling.',h:360,
+ legend:PV.map(v=>({c:PCOL[v],n:v,k:'ln'})),
+ draw:(svg,w,h)=>lineChart(svg,w,h,{cats:PL,log:true,yMin:1,yMax:1000,fmt:F,yTitle:'ms (log)',rm:48,series:PV.map(v=>({name:v,color:PCOL[v],vals:PERF[v].ms}))}),
+ table:()=>({head:['Version',...PL],rows:PV.map(v=>[v,...PERF[v].ms.map(x=>x==null?null:F2(x))])})});
+{
+  const pts=[];const colM={"enc_iv1":0,"enc_iv8":1,"enc_iv64":2,"chain":3,"armor":4,"hard":5,"sde_l1":6,"raw_ecb":7};
+  ['v8.2','v9'].forEach(v=>MODES[v].rows.forEach(r=>{const k=kbps(MODES[v].n,r.enc);pts.push({x:k,y:Math.max(r.av1,r.avm),color:SC[colM[r.m]],hollow:v==='v8.2',r:7,label:v==='v9'?r.m:(r.m==='hard'?'hard (v8.2)':null),dx:r.m==='hard'&&v==='v8.2'?-9:8,anchor:r.m==='hard'&&v==='v8.2'?'end':'start',dy:-7,
+   tip:`<b>${v} · ${r.m}</b><br>throughput ≈ ${F1(k)} KB/s<br>avalanche (1b/mid): ${F2(r.av1)}% / ${F2(r.avm)}%<br>entropy ${F3(r.ent)}`})}));
+  fig('performans',{title:'Security × speed: cost per mode',sub:'x: throughput (KB/s, log) · y: diffusion (max(av1b, avMid), %). Upper-right = both fast and diffusing. Hollow: v8.2, filled: v9.',h:360,full:true,
+   legend:Object.keys(colM).map(k=>({c:SC[colM[k]],n:k})),
+   draw:(svg,w,h)=>scatter(svg,w,h,{xlog:true,x0:5,x1:4000,y0:-4,y1:58,xticks:[10,100,1000],yticks:[0,10,20,30,40,50],fmt:v=>'%'+F(v,0),xfmt:F,xTitle:'throughput — KB/s (log), derived: size ÷ time',yTitle:'avalanche',ideal:[{y:50,label:'ideal 50%'}],points:pts}),
+   table:()=>({head:['Version · mode','KB/s','avalanche %'],rows:pts.map(p=>[p.tip.split('<br>')[0].replace(/<[^>]+>/g,''),F1(p.x),F2(p.y)])}),
+   note:`<b>Finding:</b> v9 <b>sde_l1</b> delivers 50% avalanche at ≈ ${F1(kbps(3072,50.8))} KB/s; <b>armor</b> reaches the same avalanche at ≈ ${F1(kbps(3072,235.5))} KB/s — sde_l1 is ≈ ${F1(kbps(3072,50.8)/kbps(3072,235.5))}× faster. In both versions IV8/IV64 and ECB occupy the fast-but-non-diffusing region.`});
+}
+fig('performans',{title:'Initialisation time',sub:'Log scale. Main engine init and the slowest component shown together.',h:340,
+ legend:[{c:'var(--s1)',n:'Main engine'},{c:'var(--s2)',n:'Slowest component'}],
+ draw:(svg,w,h)=>barChart(svg,w,h,{cats:V,log:true,yMin:.01,yMax:10000,fmt:F,vfmt:v=>F(v,v<1?2:0),yTitle:'ms (log)',series:[{name:'Main engine',color:'var(--s1)',vals:INIT_MAIN},{name:'Slowest component',color:'var(--s2)',vals:INIT_SLOW}],tipExtra:i=>INIT_NOTE[i],labels:true,labelIf:(v,si,i)=>si===1||INIT_MAIN[i]!==INIT_SLOW[i]}),
+ table:()=>({head:['Version','Main engine ms','Slowest ms','Note'],rows:V.map((v,i)=>[v,F2(INIT_MAIN[i]),F2(INIT_SLOW[i]),INIT_NOTE[i]])}),
+ note:'<b>Finding:</b> v0.5–v4 initialise in 0.8–2.0 s with sbox=1 114 112. In v5 the sbox dropped to 4096 and the engine fell to 3.28 ms, but the “Kid” component still took 3.7 s; by v8.2/v9 everything is ≤ 16.5 ms.'});
+fig('performans',{title:'Cache: cold and warm calls',sub:'Keystream derivation per seed. Log scale.',h:340,
+ legend:[{c:'var(--s2)',n:'Cold'},{c:'var(--s3)',n:'Warm'}],
+ draw:(svg,w,h)=>barChart(svg,w,h,{cats:Object.keys(CACHE),log:true,yMin:.001,yMax:1,fmt:v=>F(v,3),vfmt:v=>F(v,3),yTitle:'ms (log)',series:[{name:'Cold',color:'var(--s2)',vals:Object.values(CACHE).map(c=>c.cold)},{name:'Warm',color:'var(--s3)',vals:Object.values(CACHE).map(c=>c.warm)}],tipExtra:i=>`speedup ${F1(Object.values(CACHE)[i].x)}×`}),
+ table:()=>({head:['Version','Cold ms','Warm ms','Speedup'],rows:Object.entries(CACHE).map(([v,c])=>[v,F3(c.cold),F3(c.warm),F1(c.x)+'×'])}),
+ note:'Speedup: v3 7.7× → v4 45.4× → v5 18.9× → v6 34.2× → v7.5 34.3×. Additional: v3 with 300 distinct seeds took 2.64 ms (cache filled at 128, 608 misses); v4 with 200 seeds took 2.01 ms and remained deterministic after eviction.'});
+const XL=XB.map(x=>'xbase='+x);
+fig('performans',{title:'Does key bit length scale with xbase?',sub:'Mean key bit length. Log scale.',h:360,
+ legend:['v1','v2','v3','v4'].map((v,i)=>({c:SC[i],n:v,k:'ln'})),
+ draw:(svg,w,h)=>lineChart(svg,w,h,{cats:XL,log:true,yMin:100,yMax:20000,fmt:F,yTitle:'bits (log)',rm:32,series:['v1','v2','v3','v4'].map((v,i)=>({name:v,color:SC[i],vals:KG_BITS[v],dash:v==='v4'?'2 4':null,w:v==='v4'?3.2:2.1}))}),
+ table:()=>({head:['Version',...XL],rows:['v1','v2','v3','v4'].map(v=>[v,...KG_BITS[v].map(x=>F1(x))])}),
+ note:'<b>Regression and fix:</b> v1 scales linearly (256 → 10 240 bits). In v2, xbase 1→40 still yields ≈255 bits (scaling broken). v3 and v4 restore correct scaling: 10 239 bits. (v1, v3 and v4 lines nearly coincide.)'});
+fig('performans',{title:'Stream generation time (128 steps) and “opti” speedup',sub:'Time (ms) versus xbase. v1 is single-key time and not directly comparable.',h:360,
+ legend:['v1','v2','v3','v4'].map((v,i)=>({c:SC[i],n:v,k:'ln'})),
+ draw:(svg,w,h)=>lineChart(svg,w,h,{cats:XL,log:true,yMin:.01,yMax:100,fmt:F,yTitle:'ms (log)',rm:32,series:['v1','v2','v3','v4'].map((v,i)=>({name:v,color:SC[i],vals:KG_MS[v]}))}),
+ table:()=>({head:['Version',...XL,'opti ms','pro ms','pro/opti'],rows:['v1','v2','v3','v4'].map(v=>[v,...KG_MS[v].map(x=>F2(x)),F3(OPTI[v][0]),F3(OPTI[v][1]),F1(OPTI[v][1]/OPTI[v][0])+'×'])}),
+ note:`“opti” and “pro” outputs are not equal (esit=False in every version). pro/opti time ratio: v1 ${F1(.12/.01)}×, v2 ${F1(.155/.034)}×, v3 ${F1(.135/.030)}×, v4 ${F1(.172/.036)}×.`});
+
+/* ===== CODEC ===== */
+fig('codec',{title:'Codec decode time',sub:'Mean decode (ms), log scale. Separate decode metrics are missing for v6, v8.2 and v9.',h:320,
+ draw:(svg,w,h)=>lineChart(svg,w,h,{cats:V,log:true,yMin:.01,yMax:10,fmt:F2,yTitle:'ms (log)',endLabels:false,series:[{name:'Decode',color:'var(--s1)',vals:V.map(v=>DEC[v])}]}),
+ table:()=>({head:['Version','Decode ms'],rows:V.map(v=>[v,DEC[v]==null?null:F2(DEC[v])])}),
+ note:'v0.5 → v1: 3.98 ms → 0.05 ms (≈ 80×). Later versions stay in the 0.06–0.26 ms range. v5/v7.5 values belong to the packet (PKT) codec. Save/load: v6 0.7/1.1 ms; v7.5 11.0/14.7 ms.'});
+fig('codec',{title:'Ciphertext expansion factor',sub:'Encoded size ÷ raw size.',h:300,
+ draw:(svg,w,h)=>svg&&hbar(svg,w,h,{lm:100,max:4.8,fmt:v=>F(v,1),vfmt:v=>v.toFixed(2),unit:'×',rows:CODECS.map(c=>({n:c.n,v:c.enc/c.raw,c:'var(--s1)',tip:`<b>${c.n}</b><br>${c.raw} B → ${c.enc} B (${F2(c.enc/c.raw)}×)${c.ent?'<br>entropy '+F3(c.ent):''}${c.e?'<br>enc/dec '+c.e+' / '+c.d+' ms':''}`}))}),
+ table:()=>({head:['Codec','Raw B','Encoded B','Factor','Entropy','enc ms','dec ms'],rows:CODECS.map(c=>[c.n,c.raw,c.enc,F2(c.enc/c.raw)+'×',c.ent?F3(c.ent):null,c.e??null,c.d??null])}),
+ note:'v7.5 PKT/SEC 3.0×, SEP ≈ 4.0×; v5 PKT 4.0×; v9 3.0× (608 → 1 824 B). Low entropy of the encoded form (2.3–4.0 bit/B) is expected: the codec turns ciphertext into a text representation.'});
+
+/* ===== CATALOG ===== */
+(function(){
+  const lv={c:['Critical','c'],s:['High','s'],w:['Medium','w'],n:['Info','n']};
+  const body=$('#catbody');let cur='all';
+  const draw=()=>{body.innerHTML=CATALOG.filter(r=>cur==='all'||r[1]===cur||cur===r[0]).map(r=>`<tr><td class="ver">${r[0]}</td><td class="sev ${r[1]}"><b>${lv[r[1]][0]}</b></td><td>${r[2]}</td><td>${r[3]}</td><td>${r[4]}</td></tr>`).join('')};
+  const fl=$('#catfilters');const items=[['all','All'],['c','Critical'],['s','High'],['w','Medium'],['n','Info']];
+  fl.innerHTML=items.map(([k,t])=>`<button type="button" data-k="${k}" aria-pressed="${k==='all'}">${t}</button>`).join('');
+  fl.onclick=e=>{const b=e.target.closest('button');if(!b)return;cur=b.dataset.k;fl.querySelectorAll('button').forEach(x=>x.setAttribute('aria-pressed',x===b));draw()};
+  draw();$('#catcount').textContent=CATALOG.length})();
+
+/* ===== KPI ===== */
+(function(){
+  const tot=a=>sum(a);
+  const rows=[[`${F(5.95,2)} → ${F(7.997,3)}`,'bit/byte','Ciphertext entropy (v0.5 → v9, 64 KB)'],
+   ['≈0% → 50.01%','','1-bit plaintext avalanche (default → best mode)'],
+   [`${F(1989.2,0)} → ${F(0.03,2)}`,'ms','Main engine init (v2 slowest → v9)'],
+   [`${tot(CNT.pass)+tot(CNT.warn)+tot(CNT.fail)+tot(CNT.skip)+tot(CNT.info)}`,'lines','Test-log lines analysed (10 files)'],
+   [`${tot(CNT.pass)} · ${tot(CNT.warn)} · ${tot(CNT.fail)} · ${tot(CNT.skip)}`,'','PASS · WARN · FAIL · SKIP totals']];
+  $('#kpis').innerHTML=rows.map(r=>`<div class="kpi"><div class="n">${r[0]} <small>${r[1]}</small></div><div class="l">${r[2]}</div></div>`).join('')})();
+
+/* ===== VERDICTS (user-facing, ruthless) ===== */
+(function(){
+  const grades=[
+    {v:'v0.5',score:12,label:'Fail',cls:'c',title:'Combiner & Codec',
+     text:'Entropy locked to a 62-symbol alphabet. Zero avalanche. Treat as a toy encoding layer, not a cipher. Anyone using this for real data is unprotected.'},
+    {v:'v1',score:14,label:'Fail',cls:'c',title:'Codec + key generation',
+     text:'Same entropy ceiling, same zero diffusion. Key generation exists but does not create security. Still not a cipher in any meaningful sense.'},
+    {v:'v2',score:11,label:'Fail',cls:'c',title:'Stream + lestr',
+     text:'Keystream reuse leaks a full shared prefix. Avalanche still zero. xbase scaling is broken. This is an active liability, not a protection mechanism.'},
+    {v:'v3',score:18,label:'Fail',cls:'c',title:'+ LRU cache',
+     text:'xbase scaling fixed; cache helps speed. Cryptographic properties are unchanged: no diffusion, full keystream reuse leak. Performance is not security.'},
+    {v:'v4',score:16,label:'Fail',cls:'c',title:'+ multi-key, dual cache',
+     text:'Empty-key list crashes. Everything else is the same stream-reuse and zero-avalanche story. Multi-key support without a nonce still leaks.'},
+    {v:'v5',score:28,label:'Poor',cls:'s',title:'Engine / Packet / Kid',
+     text:'Entropy still stuck near 6 bits. Keystream reuse ≈ 97%. Key avalanche ~43%. Structure is measurable (strong negative autocorrelation). Not ready for any real threat model.'},
+    {v:'v6',score:38,label:'Poor',cls:'s',title:'+ Chaos, DB, MAC',
+     text:'MAC finally rejects tampering — a real step. Entropy and compressibility remain mediocre; reuse still ~94%. Integrity alone does not fix a non-diffusing stream.'},
+    {v:'v7.5',score:42,label:'Poor',cls:'s',title:'LehnCATH4 + TAC',
+     text:'Entropy finally approaches ideal. Then the integrity check fails: TAC does not detect tampering. That single FAIL turns an otherwise improving build into a malleable stream. Do not use.'},
+    {v:'v8.2',score:55,label:'Weak',cls:'w',title:'+ Extra, Exchange, Parallel',
+     text:'TAC is repaired. armor/hard finally give ~50% avalanche. Default modes still do not. IV8 leaves structure; ECB is pure substitution; keystream reuse remains high; network loopback fails silently. Progress is real, but incomplete and fragile.'},
+    {v:'v9',score:58,label:'Weak',cls:'w',title:'+ CustomHash, LeRandom',
+     text:'Best statistical entropy so far. sde_l1 matches armor’s diffusion at higher speed. Then the hard facts: keystream reuse regresses to 93.75%, IV8/IV64 still show structure, ECB still leaks patterns, LeRandom ships with an UnboundLocalError, and network loopback still fails. Looking random is not the same as being safe. Until nonces are mandatory, default modes diffuse, short-IV modes are fixed or removed, and the whole design survives independent review, this remains a research prototype — not something that should protect anyone’s data.'}
+  ];
+  $('#verdict-grid').innerHTML=grades.map(g=>`<article>
+    <div class="score">${g.score}<small>/100</small></div>
+    <span class="grade tag ${g.cls}">${g.label}</span>
+    <h3>${g.v} — ${g.title}</h3>
+    <p>${g.text}</p>
+  </article>`).join('');
+})();
+
+/* ===== theme, resize ===== */
+(function(){
+  const b=$('#theme');const root=document.documentElement;
+  b.onclick=()=>{const dark=getComputedStyle(root).colorScheme==='dark'||root.dataset.theme==='dark';root.dataset.theme=dark?'light':'dark';b.textContent=dark?'Dark theme':'Light theme'};
+  b.textContent=matchMedia('(prefers-color-scheme: dark)').matches?'Light theme':'Dark theme';
+  let t;new ResizeObserver(()=>{clearTimeout(t);t=setTimeout(renderAll,120)}).observe(document.body)})();
+renderAll();
+</script></body></html>
