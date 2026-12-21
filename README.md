@@ -53,7 +53,7 @@ Earlier models remain available for those who still need them:
 ---
 
 <p align="center">
-  <img src="images/lecatchu_perfect_flower.png" alt="LeCatchu" width="720">
+  <img src="images/lecatchu_perfect_flower.png" alt="LeCatchu" width="1024">
 </p>
 
 <p align="center">
