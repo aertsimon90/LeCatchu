@@ -39,14 +39,20 @@
 # - Disciplined scope: engineered as an evolvable statistical mixing & PRNG architecture—not a drop-in claim of formal cryptographic proofs;
 #   stream vs one-shot deltas (stream_one/block_matches_process=false) are explicitly documented API semantics, never internal mixing failure.
 
-import sys
-import time
-import math
+import sys, time, math
+from functools import lru_cache
 
 sys.set_int_max_str_digits((2**31)-1)
 version = 10
 
 class LeCustomHash:
+    """
+    LeCustomHash (LehnCATH5) - Core, fully customizable hash engine.
+
+    Parameters like masksteps/intr, p, c, and s1..s3 reshape the system and
+    algorithm—bit width, folding depth, and diffusion—but they don't decide
+    everything. The real variable that changes everything is the user :)
+    """
     def __init__(self, masksteps=80):
         self.masksteps = masksteps
         self.p = 26874162980237961996882280910979 # hash algo key (not a prime)
@@ -59,6 +65,7 @@ class LeCustomHash:
         self.s1=max(1,bits//4)
         self.s2=max(1,bits//2)
         self.s3=max(1,(bits*3)//4)
+        self.version = 10
     def change_masksteps(self, masksteps=80):
         self.masksteps = masksteps
         self.intr = pow(10, masksteps) # integer digits count. (for hash security, key space and speed) (high=security,low=fast)
@@ -459,3 +466,37 @@ class LeRandom:
         return self.randbytes(n).hex()
     def token_bytes(self,n=32):
         return self.randbytes(n)
+
+class LeCatchu_Engine: # main engine. developing now...
+    def __init__(self, hash_engine=None):
+        self.hash_engine = LeCustomHash() if hash_engine is None else hash_engine
+        self.version = 10
+        self.hash_digest_size = 32 # new xbase value (shhh. i miss xbase, dont say someone) (xbase=old key space anchor)
+        self.hash_pl = 1
+        self.hash_ff = True
+        self.hash_pl_deep = True
+        self.hash_gen_deep = True
+        self.hash_gen_deep_fold = False
+    @lru_cache(maxsize=64)
+    def process_hash_wh(self, bytes_target): # with engine heating
+        return self.hash_engine.process(
+            bytes_target=bytes_target,
+            digest_size=self.hash_digest_size,
+            pl=self.hash_pl,
+            ff=self.hash_ff,
+            pl_deep=self.hash_pl_deep,
+            gen_deep=self.hash_gen_deep,
+            gen_deep_fold=self.hash_gen_deep_fold
+            )
+    def hash_stream1(self, key):
+        key_now = key_first = str(key)
+        while True:
+            print(key_first+key_now)
+            key_now = self.process_hash_wh(key_first+key_now)
+            print(key_now)
+            yield int(key_now.hex(), 16)
+q = LeCatchu_Engine()
+print(b"1"+b"2")
+m=q.hash_stream1(b"hello!")
+for _ in range(16):
+    print(next(m))
