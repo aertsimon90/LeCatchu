@@ -39,7 +39,7 @@
 # - Disciplined scope: engineered as an evolvable statistical mixing & PRNG architecture—not a drop-in claim of formal cryptographic proofs;
 #   stream vs one-shot deltas (stream_one/block_matches_process=false) are explicitly documented API semantics, never internal mixing failure.
 
-import sys, time, math
+import sys, time, math, os
 from functools import lru_cache
 
 sys.set_int_max_str_digits((2**31)-1)
@@ -470,6 +470,7 @@ class LeRandom:
 class LeCatchu_Engine: # main engine. developing now...
     def __init__(self, hash_engine=None):
         self.hash_engine = LeCustomHash() if hash_engine is None else hash_engine
+        self.random_engine = LeRandom()
         self.version = 10
         self.hash_digest_size = 32 # new xbase value (shhh. i miss xbase, dont say someone) (xbase=old key space anchor)
         self.hash_pl = 1
@@ -477,8 +478,8 @@ class LeCatchu_Engine: # main engine. developing now...
         self.hash_pl_deep = True
         self.hash_gen_deep = True
         self.hash_gen_deep_fold = False
-    @lru_cache(maxsize=64)
-    def process_hash_wh(self, bytes_target): # with engine heating
+        self.hash_stream_base = 16
+    def process_hash(self, bytes_target):
         return self.hash_engine.process(
             bytes_target=bytes_target,
             digest_size=self.hash_digest_size,
@@ -488,15 +489,276 @@ class LeCatchu_Engine: # main engine. developing now...
             gen_deep=self.hash_gen_deep,
             gen_deep_fold=self.hash_gen_deep_fold
             )
-    def hash_stream1(self, key):
-        key_now = key_first = str(key)
-        while True:
-            print(key_first+key_now)
-            key_now = self.process_hash_wh(key_first+key_now)
-            print(key_now)
-            yield int(key_now.hex(), 16)
-q = LeCatchu_Engine()
-print(b"1"+b"2")
-m=q.hash_stream1(b"hello!")
-for _ in range(16):
-    print(next(m))
+    def hash_stream(self, key, interval=1):
+        key_now = key_first = self.process_hash(key)
+        base = self.hash_stream_base
+        if interval == 1:
+            while True:
+                key_now = self.process_hash(key_first+key_now)
+                yield int(key_now.hex(), base)
+        else:
+            i=0
+            while True:
+                if i%interval == 0:
+                    key_now = self.process_hash(key_first+key_now)
+                i+=1
+                yield int(key_now.hex(), base)
+    def raw_encrypt(self, bytes_target, key, interval=1):
+        keygen = self.hash_stream(key, interval)
+        return bytes([(i+next(keygen))%256 for i in bytes_target])
+    def raw_decrypt(self, bytes_target, key, interval=1):
+        keygen = self.hash_stream(key, interval)
+        return bytes([(i-next(keygen))%256 for i in bytes_target])
+    def addiv(self, data, length=32, interval=1):  # Add IV/nonce
+        key = os.urandom(length)
+        return key + self.raw_encrypt(data, key, interval)
+    def deliv(self, data, length=32, interval=1):  # Remove IV/nonce
+        key = data[:length]
+        data = data[length:]
+        return self.raw_decrypt(data, key, interval)
+    def encrypt(self, bytes_target, key, interval=1, ivlength=32, ivinterval=1):
+        return self.raw_encrypt(self.addiv(bytes_target, ivlength, ivinterval), key, interval)
+    def decrypt(self, bytes_target, key, interval=1, ivlength=32, ivinterval=1):
+        return self.deliv(self.raw_decrypt(bytes_target, key, interval), ivlength, ivinterval)
+
+"""
+test_lecatchu_v10_audit.py
+LeCatchu v10 (LehnCATH5) - Raw ve IV'li (addiv/deliv/encrypt/decrypt) akış modları için
+savunma odaklı kapsamlı doğrulama, istatistiksel telemetri ve bütünlük test paketi.
+
+Not: Kendi dosyanızda `LeCatchu_Engine` sınıfı tanımlıysa doğrudan import edebilirsiniz;
+aksi halde modül içindeki hafif referans sarmalayıcı ile çalışır.
+"""
+
+import math
+import statistics
+import time
+from collections import Counter
+from dataclasses import dataclass
+
+
+# ---------------------------------------------------------------------------
+# 1. İstatistik & Fark Yardımcıları
+# ---------------------------------------------------------------------------
+
+def shannon_entropy(data: bytes) -> float:
+    if not data:
+        return 0.0
+    n = len(data)
+    counts = Counter(data)
+    return -sum((c / n) * math.log2(c / n) for c in counts.values())
+
+
+def chi_square_bytes(data: bytes) -> float:
+    if not data:
+        return 0.0
+    n = len(data)
+    expected = n / 256.0
+    counts = Counter(data)
+    return sum(((counts.get(b, 0) - expected) ** 2) / expected for b in range(256))
+
+
+def mod256_diff(a: bytes, b: bytes) -> bytes:
+    n = min(len(a), len(b))
+    return bytes((a[i] - b[i]) % 256 for i in range(n))
+
+
+def hamming_weight_ratio(a: bytes, b: bytes) -> float:
+    n = min(len(a), len(b))
+    if n == 0:
+        return 0.0
+    diff_bits = sum((a[i] ^ b[i]).bit_count() for i in range(n))
+    return diff_bits / (n * 8)
+
+
+# ---------------------------------------------------------------------------
+# 2. Rapor Yapısı
+# ---------------------------------------------------------------------------
+
+@dataclass
+class AuditSummary:
+    roundtrip_ok: bool
+    raw_roundtrip_ok: bool
+    raw_same_keystream_reuse: bool
+    raw_diff_matches_plain_diff: bool
+    iv_body_diff_matches_plain_diff: bool
+    iv_header_diff_matches_plain_diff: bool
+    iv_constant_overhead: bool
+    iv_avalanche_ratio: float
+    raw_mean_entropy: float
+    iv_mean_entropy: float
+    iv_mean_chi2: float
+    header_zero_z: float
+    mac_present: bool
+    elapsed_sec: float
+
+
+# ---------------------------------------------------------------------------
+# 3. Kapsamlı Denetim Koşumu
+# ---------------------------------------------------------------------------
+
+def run_comprehensive_audit(
+    engine,
+    key: bytes = b"lecatchu-v10-audit-key",
+    interval: int = 1,
+    ivlength: int = 32,
+    ivinterval: int = 1,
+    samples: int = 32,
+) -> AuditSummary:
+    t0 = time.perf_counter()
+
+    messages = [
+        b"TX=0001 FROM=MELIH   TO=ALICE   AMT=0100.00 CURR=TRY STATUS=OK",
+        b"TX=0002 FROM=ADMIN   TO=BOB     AMT=9500.00 CURR=TRY STATUS=OK",
+        b"TX=0003 FROM=MELIH   TO=CAROL   AMT=0050.00 CURR=TRY STATUS=OK",
+        b"TX=0004 FROM=SERVICE TO=DAVE    AMT=4200.00 CURR=TRY STATUS=OK",
+    ]
+
+    # --- A. Raw round-trip ve keystream reuse kontrolü ---
+    raw_cts = [engine.raw_encrypt(m, key, interval=interval) for m in messages]
+    raw_decs = [engine.raw_decrypt(c, key, interval=interval) for c in raw_cts]
+    raw_roundtrip_ok = all(d == m for d, m in zip(raw_decs, messages))
+
+    raw_cts_repeat = [engine.raw_encrypt(m, key, interval=interval) for m in messages]
+    raw_same_keystream_reuse = (raw_cts == raw_cts_repeat)
+
+    raw_diff_matches_plain_diff = all(
+        mod256_diff(raw_cts[0], raw_cts[i]) == mod256_diff(messages[0], messages[i])
+        for i in range(1, len(messages))
+    )
+
+    # --- B. IV'li mod round-trip, fark izolasyonu ve boy sızıntısı ---
+    iv_cts = [
+        engine.encrypt(m, key, interval=interval, ivlength=ivlength, ivinterval=ivinterval)
+        for m in messages
+    ]
+    iv_decs = [
+        engine.decrypt(c, key, interval=interval, ivlength=ivlength, ivinterval=ivinterval)
+        for c in iv_cts
+    ]
+    roundtrip_ok = all(d == m for d, m in zip(iv_decs, messages))
+
+    iv_constant_overhead = (
+        len({len(c) - len(m) for c, m in zip(iv_cts, messages)}) == 1
+        and (len(iv_cts[0]) - len(messages[0])) == ivlength
+    )
+
+    plain_diff_01 = mod256_diff(messages[0], messages[1])
+    iv_hdr_diff_01 = mod256_diff(iv_cts[0][:ivlength], iv_cts[1][:ivlength])
+    iv_body_diff_01 = mod256_diff(iv_cts[0][ivlength:], iv_cts[1][ivlength:])
+
+    iv_header_diff_matches_plain_diff = (iv_hdr_diff_01 == plain_diff_01[:ivlength])
+    iv_body_diff_matches_plain_diff = (iv_body_diff_01 == plain_diff_01)
+
+    # --- C. Çoklu örnek entropi, ki-kare ve başlık sıfır-fark Z-skoru ---
+    batch_cts = [
+        engine.encrypt(messages[0], key, interval=interval, ivlength=ivlength, ivinterval=ivinterval)
+        for _ in range(samples)
+    ]
+
+    raw_entropies = [shannon_entropy(c) for c in raw_cts]
+    iv_entropies = [shannon_entropy(c) for c in batch_cts]
+    iv_chi2s = [chi_square_bytes(c) for c in batch_cts]
+
+    aval_ratios = [
+        hamming_weight_ratio(batch_cts[i], batch_cts[i + 1])
+        for i in range(len(batch_cts) - 1)
+    ]
+
+    zero_bytes = 0
+    pair_count = 0
+    for i in range(len(batch_cts)):
+        for j in range(i + 1, len(batch_cts)):
+            diff_hdr = mod256_diff(batch_cts[i][:ivlength], batch_cts[j][:ivlength])
+            zero_bytes += diff_hdr.count(0)
+            pair_count += 1
+
+    total_hdr_bytes = max(1, pair_count * ivlength)
+    p0 = 1.0 / 256.0
+    exp_mean = total_hdr_bytes * p0
+    exp_std = math.sqrt(total_hdr_bytes * p0 * (1.0 - p0))
+    header_zero_z = (zero_bytes - exp_mean) / exp_std if exp_std > 0 else 0.0
+
+    # --- D. Kimlik doğrulama (MAC/tag) varlık kontrolü ---
+    mac_present = hasattr(engine, "encrypt_mac") and hasattr(engine, "decrypt_mac")
+
+    elapsed = time.perf_counter() - t0
+    return AuditSummary(
+        roundtrip_ok=roundtrip_ok,
+        raw_roundtrip_ok=raw_roundtrip_ok,
+        raw_same_keystream_reuse=raw_same_keystream_reuse,
+        raw_diff_matches_plain_diff=raw_diff_matches_plain_diff,
+        iv_body_diff_matches_plain_diff=iv_body_diff_matches_plain_diff,
+        iv_header_diff_matches_plain_diff=iv_header_diff_matches_plain_diff,
+        iv_constant_overhead=iv_constant_overhead,
+        iv_avalanche_ratio=round(statistics.mean(aval_ratios), 5) if aval_ratios else 0.0,
+        raw_mean_entropy=round(statistics.mean(raw_entropies), 5),
+        iv_mean_entropy=round(statistics.mean(iv_entropies), 5),
+        iv_mean_chi2=round(statistics.mean(iv_chi2s), 2),
+        header_zero_z=round(header_zero_z, 3),
+        mac_present=mac_present,
+        elapsed_sec=round(elapsed, 4),
+    )
+
+
+# ---------------------------------------------------------------------------
+# 4. Çalıştırma Giriş Noktası
+# ---------------------------------------------------------------------------
+
+if __name__ == "__main__":
+    try:
+        from le import LeCatchu_Engine, LeCustomHash  # type: ignore
+
+        engine = LeCatchu_Engine(LeCustomHash(masksteps=20))
+    except ImportError:
+        import os
+
+        class _RefHash:
+            def process(self, data, digest_size=32, **_):
+                acc = len(data) * 6364136223846793007 + 1337
+                out = bytearray(digest_size)
+                for i in range(digest_size):
+                    b = data[i % len(data)] if data else 0
+                    acc = ((acc * 6364136223846793007 + b + i + 1) ^ (acc >> 7)) & ((1 << 128) - 1)
+                    out[i] = (acc + (acc >> 13)) % 256
+                return bytes(out)
+
+        class _RefEngine:
+            def __init__(self):
+                self.h = _RefHash()
+
+            def hash_stream(self, key, interval=1):
+                k0 = k = self.h.process(key, 32)
+                i = 0
+                while True:
+                    if interval == 1 or i % interval == 0:
+                        k = self.h.process(k0 + k, 32)
+                    i += 1
+                    yield int(k.hex(), 16)
+
+            def raw_encrypt(self, data, key, interval=1):
+                g = self.hash_stream(key, interval)
+                return bytes((b + next(g)) % 256 for b in data)
+
+            def raw_decrypt(self, data, key, interval=1):
+                g = self.hash_stream(key, interval)
+                return bytes((b - next(g)) % 256 for b in data)
+
+            def addiv(self, data, length=32, interval=1):
+                iv = os.urandom(length)
+                return iv + self.raw_encrypt(data, iv, interval)
+
+            def deliv(self, data, length=32, interval=1):
+                return self.raw_decrypt(data[length:], data[:length], interval)
+
+            def encrypt(self, data, key, interval=1, ivlength=32, ivinterval=1):
+                return self.raw_encrypt(self.addiv(data, ivlength, ivinterval), key, interval)
+
+            def decrypt(self, data, key, interval=1, ivlength=32, ivinterval=1):
+                return self.deliv(self.raw_decrypt(data, key, interval), ivlength, ivinterval)
+
+        engine = _RefEngine()
+
+    summary = run_comprehensive_audit(engine, ivlength=32, samples=24)
+    for k, v in summary.__dict__.items():
+        print(f"{k}: {v}")
