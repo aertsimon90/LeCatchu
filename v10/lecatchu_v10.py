@@ -64,38 +64,68 @@ class LeCustomHash:
     algorithm—bit width, folding depth, and diffusion—but they don't decide
     everything. The real variable that changes everything is the user :)
     """
-    def __init__(self, masksteps=80):
+    def __init__(self, masksteps=78, p=26874162980237961996882280910979, c=6364136223846793007):
         self.masksteps = masksteps
-        self.p = 26874162980237961996882280910979 # hash algo key (not a prime)
+        self.p = p # hash algo key (not a prime)
         self.intr = pow(10, masksteps) # integer steps count. (for hash security and speed) (high=security,low=fast)
         while self.p < self.intr:
             self.p = (self.p * self.p) | 1 # odd
         self.p = self.p%self.intr
-        self.c = 6364136223846793007
+        self.c = c
         bits=self.intr.bit_length()
         self.s1=max(1,bits//4)
         self.s2=max(1,bits//2)
         self.s3=max(1,(bits*3)//4)
+        mul = p * c + 3 * c + 1
+        add = p * c  
+        self._mul = mul
+        self._add = add
+        self._mod = self.intr
+        self._table = tuple(
+            (i * mul + add) % self.intr
+            for i in range(256)
+        )
+        self._fold_mul = self.p * self.c + 3 * self.c + 1
+        self._fold_add = self.p * self.c
         self.version = 10
-    def change_masksteps(self, masksteps=80):
+    def change_init(self, masksteps=78, p=26874162980237961996882280910979, c=6364136223846793007):
         self.masksteps = masksteps
-        self.intr = pow(10, masksteps) # integer digits count. (for hash security, key space and speed) (high=security,low=fast)
+        self.p = p # hash algo key (not a prime)
+        self.intr = pow(10, masksteps) # integer steps count. (for hash security and speed) (high=security,low=fast)
         while self.p < self.intr:
             self.p = (self.p * self.p) | 1 # odd
         self.p = self.p%self.intr
+        self.c = c
         bits=self.intr.bit_length()
         self.s1=max(1,bits//4)
         self.s2=max(1,bits//2)
         self.s3=max(1,(bits*3)//4)
-    def rev_digits(self, x: int, r: int = 0) -> int:
-        while x: x, r = x // 10, r * 10 + x % 10
-        return r
-    def intpr_onebyte(self, i): # basic integer algo for one byte (not a hash)
-        return ((self.p * (i + 1) + i * 3) * self.c + i) % self.intr
+        mul = p * c + 3 * c + 1
+        add = p * c  
+        self._mul = mul
+        self._add = add
+        self._mod = self.intr
+        self._table = tuple(
+            (i * mul + add) % self.intr
+            for i in range(256)
+        )
+        self._fold_mul = self.p * self.c + 3 * self.c + 1
+        self._fold_add = self.p * self.c
+        self.version = 10
+    @staticmethod
+    def rev_digits(x: int) -> int:
+        s = str(x)
+        return int(s[0] + s[:0:-1]) if x < 0 else int(s[::-1])
+    def intpr_onebyte(self, i):  # integer algo for one byte (not a hash)
+        if 0 <= i < 256:
+            return self._table[i]
+        return (i * self._mul + self._add) % self._mod
     def intpr_onebyte_fold(self, i): # integer algo for one byte (not a hash but must be a hash with looping usage)
-        x = (self.p * (i + 1) + i * 3) * self.c + i
+        x = i * self._fold_mul + self._fold_add
         i2 = self.rev_digits(x) # data diffusion (not a security, just for balance)
-        return ((self.p + i2) * (i2 + 1) * self.c + i2 + i) % self.intr
+        p = self.p
+        c = self.c
+        return ((p + i2) * (i2 + 1) * c + i2 + i) % self.intr
     def intpr_mulbyte(self, il): # basic integer algo for multi byte (not a hash)
         c2 = len(il)
         for i in il:
@@ -104,15 +134,20 @@ class LeCustomHash:
     def intpr_mulbyte_fold(self, il): # integer algo for multi byte (not a hash but must be a hash with looping usage) (created by human btw)
         x = self.intpr_mulbyte(il)
         i2 = self.rev_digits(x) # data diffusion (not a security, just for balance)
-        return ((self.p + i2) * (i2 + 1) * self.c + i2 + sum(il)) % self.intr
-    def mixstate(self,state,salt=0):
-        s=(state+salt)%self.intr
-        s=((s+(s>>self.s1))*self.c+salt)%self.intr
-        return ((s+(s>>self.s2))*self.p)%self.intr
+        return ((self.p + i2) * (i2 + 1) * self.c + i2) % self.intr
+    def mixstate(self, state, salt=0):
+        intr = self.intr
+        s1 = self.s1
+        s2 = self.s2
+        c = self.c
+        p = self.p
+        s = (state + salt) % intr
+        s = ((s + (s >> s1)) * c + salt) % intr
+        return ((s + (s >> s2)) * p) % intr
     def process(self,bytes_target,digest_size=32,pl=1,ff=True,pl_deep=True,gen_deep=True,gen_deep_fold=False): # bytes to bytes hashing
         """
         pl=process loop(extra hardened key)
-        ff=feed forwad hashing (recommended lecatchu standart)
+        ff=feed forward hashing (recommended lecatchu standart)
         pl_deep=not just a mix(with hash algo)
         gen_deep=hardened output(with hash algo)
         gen_deep_fold=use fold algo for hardened output
@@ -609,29 +644,48 @@ class LeCatchu_Engine: # main engine. developing now...
             gen_deep_fold=self.hash_gen_deep_fold
             )
     def hash_stream(self, key, interval=1): # this function always deterministic (salting on encryption, not stream)
-        key_now = key_first = self.process_hash(key)
+        proc = self.hash_engine.process
+        ds = self.hash_digest_size
+        pl = self.hash_pl
+        ff = self.hash_ff
+        pl_deep = self.hash_pl_deep
+        gen_deep = self.hash_gen_deep
+        gen_deep_fold = self.hash_gen_deep_fold
         base = self.hash_stream_base
+        key_first = proc(key, ds, pl, ff, pl_deep, gen_deep, gen_deep_fold)
+        key_now = key_first
+        from_bytes = int.from_bytes
         if interval == 1:
             while True:
-                key_now = self.process_hash(key_first+key_now)
-                yield int(key_now.hex(), base)
+                key_now = proc(key_first + key_now, ds, pl, ff, pl_deep, gen_deep, gen_deep_fold)
+                yield from_bytes(key_now, "big") if base == 16 else int(key_now.hex(), base)
         else:
-            i=0
+            step = 0
+            val = from_bytes(key_now, "big") if base == 16 else int(key_now.hex(), base)
             while True:
-                if i%interval == 0:
-                    key_now = self.process_hash(key_first+key_now)
-                i+=1
-                yield int(key_now.hex(), base)
+                yield val
+                step += 1
+                if step % interval == 0:
+                    key_now = proc(key_first + key_now, ds, pl, ff, pl_deep, gen_deep, gen_deep_fold)
+                    val = from_bytes(key_now, "big") if base == 16 else int(key_now.hex(), base)
     def raw_encrypt(self, bytes_target, key, interval=1):
+        n = len(bytes_target)
+        if n == 0: return b""
         keygen = self.hash_stream(key, interval)
-        return bytes([(i+next(keygen))%256 for i in bytes_target])
+        out = bytearray(n)
+        for idx in range(n): out[idx] = (bytes_target[idx] + next(keygen)) % 256
+        return bytes(out)
     def raw_decrypt(self, bytes_target, key, interval=1):
+        n = len(bytes_target)
+        if n == 0: return b""
         keygen = self.hash_stream(key, interval)
-        return bytes([(i-next(keygen))%256 for i in bytes_target])
-    def addiv(self, data, length=32, interval=1):  # Add IV/nonce
+        out = bytearray(n)
+        for idx in range(n): out[idx] = (bytes_target[idx] - next(keygen)) % 256
+        return bytes(out)
+    def addiv(self, data, length=16, interval=1):  # Add IV/nonce
         key = self.random_engine.urandom(length)
         return key + self.raw_encrypt(data, key, interval)
-    def deliv(self, data, length=32, interval=1):  # Remove IV/nonce
+    def deliv(self, data, length=16, interval=1):  # Remove IV/nonce
         key = data[:length]
         data = data[length:]
         return self.raw_decrypt(data, key, interval)
@@ -647,46 +701,35 @@ class LeCatchu_Engine: # main engine. developing now...
         if i == 0 or i >= total or view[i] != 0xFF:
             raise ValueError("invalid length anchor")
         return bytes(view[i + 1 :])
-    def add_mac(self, data, key, length=4):
+    def addmac(self, data, key, length=4):
         return self.process_hash(self.process_hash(key+data))[:length]+data
-    def del_mac(self, data, key, length=4):
+    def delmac(self, data, key, length=4):
         org=data[length:]
         required_mac = self.process_hash(self.process_hash(key+org))[:length]
         if data[:length] == required_mac:
             return org
         else:
             raise ValueError("MAC Authorization Failed.")
-    def encrypt(self, bytes_target, key, interval=1, ivlength=32, ivinterval=1, salting=True, salt=None, saltsize=16, mac=True, mac_length=4, la=False, la_maxlength=16):
-        if la:
-            bytes_target = self.addla(bytes_target, la_maxlength)
+    def encrypt(self, data, key, interval=1, salt=None, saltlength=6):
+        salt = self.random_engine.urandom(saltlength) if salt is None else salt
+        return salt+self.raw_encrypt(data, key+salt, interval=interval)
+    def decrypt(self, data, key, interval=1, saltlength=6):
+        salt = data[:saltlength]
+        return self.raw_decrypt(data[saltlength:], key+salt, interval=interval)
+    def encrypt_full(self, data, key, interval=1, salt=None, saltlength=6, iv=True, ivlength=16, ivinterval=1, la=True, la_maxlength=16, mac=True, mac_length=4):
         if mac:
-            bytes_target = self.add_mac(bytes_target, key, mac_length)
-        if salting:
-            salt = self.random_engine.urandom(saltsize) if salt is None else salt
-            data_with_iv = self.addiv(bytes_target, ivlength, ivinterval)
-            return salt+self.raw_encrypt(data_with_iv, key+salt, interval)
-        else:
-            data_with_iv = self.addiv(bytes_target, ivlength, ivinterval)
-            return self.raw_encrypt(data_with_iv, key, interval)
-    def decrypt(self, bytes_target, key, interval=1, ivlength=32, ivinterval=1, salting=True, salt=None, saltsize=16, mac=True, mac_length=4, la=False):
-        if salting:
-            if salt is None:
-                salt = bytes_target[:saltsize]
-                bytes_target = bytes_target[saltsize:]
-            decrypted_data = self.raw_decrypt(bytes_target, key+salt, interval)
-            ivdeleted_data = self.deliv(decrypted_data, ivlength, ivinterval)
-            if mac:
-                ivdeleted_data = self.del_mac(ivdeleted_data, key, mac_length)
-            if la:
-                return self.della(ivdeleted_data)
-            else:
-                return ivdeleted_data
-        else:
-            decrypted_data = self.raw_decrypt(bytes_target, key, interval)
-            ivdeleted_data = self.deliv(decrypted_data, ivlength, ivinterval)
-            if mac:
-                ivdeleted_data = self.del_mac(ivdeleted_data, key, mac_length)
-            if la:
-                return self.della(ivdeleted_data)
-            else:
-                return ivdeleted_data
+            data = self.addmac(data, key, mac_length)
+        if la:
+            data = self.addla(data, la_maxlength)
+        if iv:
+            data = self.addiv(data, ivlength, ivinterval)
+        return self.encrypt(data, key, interval, salt, saltlength)
+    def decrypt_full(self, data, key, interval=1, saltlength=6, iv=True, ivlength=16, ivinterval=1, la=True, mac=True, mac_length=4):
+        data = self.decrypt(data, key, interval, saltlength)
+        if iv:
+            data = self.deliv(data, ivlength, ivinterval)
+        if la:
+            data = self.della(data)
+        if mac:
+            return self.delmac(data, key, mac_length)
+        return data
