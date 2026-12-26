@@ -710,13 +710,13 @@ class LeCatchu_Engine: # main engine. developing now...
             return org
         else:
             raise ValueError("MAC Authorization Failed.")
-    def encrypt(self, data, key, interval=1, salt=None, saltlength=6):
+    def encrypt(self, data, key, interval=1, salt=None, saltlength=8):
         salt = self.random_engine.urandom(saltlength) if salt is None else salt
         return salt+self.raw_encrypt(data, key+salt, interval=interval)
-    def decrypt(self, data, key, interval=1, saltlength=6):
+    def decrypt(self, data, key, interval=1, saltlength=8):
         salt = data[:saltlength]
         return self.raw_decrypt(data[saltlength:], key+salt, interval=interval)
-    def encrypt_full(self, data, key, interval=1, salt=None, saltlength=6, iv=True, ivlength=16, ivinterval=1, la=True, la_maxlength=16, mac=True, mac_length=4):
+    def encrypt_full(self, data, key, interval=1, salt=None, saltlength=6, iv=True, ivlength=16, ivinterval=1, la=True, la_maxlength=16, mac=True, mac_length=8):
         if mac:
             data = self.addmac(data, key, mac_length)
         if la:
@@ -724,7 +724,7 @@ class LeCatchu_Engine: # main engine. developing now...
         if iv:
             data = self.addiv(data, ivlength, ivinterval)
         return self.encrypt(data, key, interval, salt, saltlength)
-    def decrypt_full(self, data, key, interval=1, saltlength=6, iv=True, ivlength=16, ivinterval=1, la=True, mac=True, mac_length=4):
+    def decrypt_full(self, data, key, interval=1, saltlength=6, iv=True, ivlength=16, ivinterval=1, la=True, mac=True, mac_length=8):
         data = self.decrypt(data, key, interval, saltlength)
         if iv:
             data = self.deliv(data, ivlength, ivinterval)
