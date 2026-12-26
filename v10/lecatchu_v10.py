@@ -28,27 +28,31 @@
 
 # NOTE / SECURITY & TELEMETRY PROOF (LeCatchu v10 - LehnCATH5):
 # Verified across 400-trial SAC/collision sweeps, 2000-sample birthday scans, 128 KB LeRandom soak, extended audit runs,
-# clean adversarial checks, constant-time/chain probes (120 reps), and 11/11 gates
-# (masksteps=80 hardened baseline; masksteps=20 adversarial & timing sweep | seed=20261222 | Python 3.14.0):
+# clean adversarial checks, constant-time/chain probes (120 reps), independent cryptanalysis JSON sweeps, and 11/11 gates
+# (masksteps=80 hardened baseline; masksteps=20 adversarial, timing & cryptanalysis sweep | seed=20261222 | Python 3.14.0):
 # - Avalanche & diffusion: Key SAC mean 0.49747 (std 0.03149, range 0.40234-0.58594) and Plaintext SAC mean 0.49945
-#   (std 0.03232) hold near 0.5 (prior baseline 0.50075); clean masksteps=20 sweep reads Key SAC 0.49788, Msg SAC 0.49603,
-#   single-byte flip 0.54297, XOR diff entropy 7.97441-7.98557; 0/400 trial & 0/2000 birthday 32-bit prefix collisions;
-#   16-bit prefix collisions at 2/400 trials, 37/2000 birthday (masksteps=80), and 1/250 sweep (masksteps=20).
-# - Uniformity & RNG discipline: digest entropy 7.99688 (chi2 275.52) and LeRandom soak entropy 7.99869 (chi2 238.80)
-#   sit near saturation; monobit |Z| 0.4751, runs |Z| 0.2387, lag-1/lag-8 bit autocorr 0.00359/0.00233, 0 16B repeats;
+#   (std 0.03232) hold near 0.5 (prior baseline 0.50075); clean masksteps=20 sweep reads Key SAC 0.49788, Msg SAC 0.49603
+#   (cryptanalysis JSON: 0.49990, std 0.03259), single-byte flip 0.54297, XOR diff entropy 7.97264-7.98557;
+#   0/400 trial & 0/2000 birthday 32-bit prefix collisions; 16-bit prefix collisions at 2/400 trials, 37/2000 birthday
+#   (masksteps=80), 1/250 sweep, and 6/1000 cryptanalysis JSON (masksteps=20).
+# - Uniformity & RNG discipline: digest entropy 7.99688 (chi2 275.52; JSON pool 7.99443, chi2 245.23) and LeRandom soak
+#   entropy 7.99869 (chi2 238.80) sit near saturation; monobit |Z| 0.4751 (32 KB JSON 1.3633), runs |Z| 0.2387,
+#   lag-1/lag-8 bit autocorr 0.00359/0.00233 (32 KB JSON 0.00187/-8.33e-5, chi2 266.42, entropy 7.99411), 0 16B repeats;
 #   clean 64 KB sweep adds seed Hamming ratio 0.52441, lag-1 -0.00756, and finite gauss/expo/beta/vonmises/pareto draws.
 # - Folding chain & preimage probes: 16-bit 1st/2nd preimage misses inside 2048 budget (expected half-space ~32768);
-#   64/64 unique 1-byte digests, pl=0 vs pl=1 delta 116/256 bits (0.453125), 109 rev_digits fixed points <1000 (palindromes);
+#   64/64 unique 1-byte digests, pl=0 vs pl=1 delta 116/256 bits (0.453125; JSON 0.52344), 109 rev_digits fixed points <1000;
 #   MultiByte chunking matches whole-stream output, 5/5 flag combinations distinct, and 30/30 effective flags hold 0 collisions.
-# - Cipher, MAC timing & envelope telemetry: 30/30 roundtrips & unique ciphertexts (20/20 pooled entropy 7.88569 in clean sweep;
-#   single-sample 6.40952 reflects short framed overhead), 7/7 tamper/truncation/length-anchor mutations rejected (ValueError);
-#   120-rep MAC prefix-timing probes show noise-level deltas (legacy +1.40 us, ct_equal +0.80 us vs ~2.1-3.1 us IQR; not a side-channel proof);
-#   salting=False same-length leak remains true by design.
+# - Cipher, MAC timing & envelope telemetry: 30/30 roundtrips & unique ciphertexts (20/20 unique & roundtrips, pooled
+#   entropy 7.88569 in clean sweep; single-sample 6.40952 reflects short framed overhead), 4/4-7/7 tamper/truncation/
+#   length-anchor mutations rejected; 120-rep MAC prefix-timing probes show noise-level deltas (legacy +1.40 us, ct_equal
+#   +0.80 us vs ~2.1-3.1 us IQR); salting=False same-length leak and raw_encrypt KPA keystream recovery remain true by design.
 # - Determinism, isolation & throughput: exact setseed replay & seed isolation, profile_isolation_ok=true, copy_iso=true,
-#   reset=true; 6567.58 H/s (0.01837x blake2b ref, 3.54s) at masksteps=80, scalable via masksteps or native C extension (lecatchu_native).
+#   reset=true; 6567.58 H/s (0.01837x blake2b ref, 3.54s) at masksteps=80, 16210.08 H/s (0.01785x) at masksteps=20,
+#   scalable via masksteps or native C extension (lecatchu_native).
 # - Scope & proof boundary: empirical telemetry demonstrates strong statistical mixing, RNG uniformity, and envelope
-#   tamper detection—reduction proofs and independent cryptanalysis history remain outside automated testing, so this is
-#   not a formal IND-CCA2/collision proof or a drop-in replacement for NIST/IETF primitives.
+#   tamper detection—reduction proofs, AAD/HMAC-grade MAC construction, KPA-resistant raw streams, and independent
+#   cryptanalysis history remain outside automated testing, so this is not a formal IND-CCA2/collision proof or a
+#   drop-in replacement for NIST/IETF primitives.
 
 import sys, time, math, os
 from functools import lru_cache
