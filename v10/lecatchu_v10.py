@@ -8,15 +8,20 @@
 # NOTE / PORTING GUIDE (LeCatchu v10 - LehnCATH5):
 # - Arbitrary-width / overflow-safe BigInt: 1024-digit decimal (~3399-bit) states exceed u256/u512 and
 #   push against fixed u4096 [4096-bit] limb arrays; fixed-width backends exist up to u1024/u2048/u3072/u4096
-#   (e.g. Rust crypto-bigint Uint<LIMBS> / BoxedUint), but for exact parity with
-#   arbitrary masksteps use dynamic limb arrays (base 2^64/2^32) or GMP/OpenSSL BIGNUM;
+#   (e.g. Rust crypto-bigint Uint<LIMBS> / BoxedUint), but for exact parity with arbitrary masksteps
+#   use dynamic limb arrays (base 2^64/2^32, no fixed LC_BIG_BITS macro) or GMP/OpenSSL BIGNUM;
 #   treat fixed mod-2^N ports as a distinct profile, not parity.
-# - Toolchain intrinsics: Use __uint128_t carry chains on GCC/Clang, Rust u128/widening ops, and MSVC
-#   _umul128 / _addcarry_u64 on Windows x64; replace decimal string reversal with byte/word bswap
-#   or bitrev only as a documented port rule (output will not match str(x)[::-1]).
-# - Speed & safety: Inline mul/add, hoist constants (p, c, shifts), reuse scratch buffers to avoid
-#   per-call heap allocations, and release the GIL only when no CPython API/PyObject access or
-#   unsynchronized shared mutable state exists.
+# - Toolchain intrinsics & exact parity: Use __uint128_t carry chains on GCC/Clang, Rust u128/widening ops,
+#   and MSVC _umul128 / _addcarry_u64 on Windows x64; keep decimal str(x)[::-1] folding for exact
+#   step parity (init/table/absorb/pl/gen/final) and only replace with byte/word bswap or bitrev as a
+#   documented non-parity profile. In init, always derive add = mul and fold_add = fold_mul (including
+#   3*c + 1) and fill table[] with isolated scratch so table/state drift cannot desync digests.
+# - Speed, memory & API safety: Hoist constants (p, intr, c, s1/s2/s3, mul/add), reuse lc_scratch_t
+#   buffers instead of per-op struct copies, and avoid unthrottled interval=1 loops on large payloads.
+#   Match decrypt_full() signatures to encrypt_full() (no salt/la_maxlength kwargs on decrypt_full),
+#   guard ProcessPoolExecutor entrypoints on Windows spawn, treat raw_encrypt KPA keystream leakage as
+#   expected for unauthenticated stream mode, and release the GIL only when no CPython API/PyObject
+#   access or unsynchronized shared mutable state exists.
 
 # NOTE / PERSPECTIVE (LeCatchu v10 - LehnCATH5):
 # Designed not merely as a rigid cryptographic standard, but as a customizable, evolvable cryptography
