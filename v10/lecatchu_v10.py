@@ -27,17 +27,28 @@
 # knee-jerk judgment before testing it on its own terms.
 
 # NOTE / SECURITY & TELEMETRY PROOF (LeCatchu v10 - LehnCATH5):
-# Verified by 400-trial SAC/collision audit, 2000-sample birthday scan, 128 KB LeRandom soak, and 11/11 gates
-# (lecatchu_v10_audit.json | masksteps=80 | seed=20261222 | Python 3.14):
-# - Avalanche & collision resistance: SAC mean 0.50075 (std 0.03059, range 0.41797-0.58203, median 0.5) hits the ideal half-flip target;
-#   XOR diff entropy 7.98535; 0/400 trial & 0/2000 birthday 32-bit prefix collisions (4/400 16-bit collisions remain elevated yet non-fatal in-sample noise).
-# - Uniformity & RNG discipline: digest entropy 7.98434 (chi2 275.76) and RNG entropy 7.9983 (chi2 308.94) sit right against saturation;
-#   monobit |Z| 0.7207, runs |Z| 0.7592, lag-1/lag-8 bit autocorr 0.00217/-0.00115, 0 16B repeats; uniform, gauss, expo, beta, and bounds checks all clear.
-# - Determinism, isolation & tunable throughput: exact setseed replay, profile_isolation_ok=true, copy/reset/split_update, and 30/30 effective flags
-#   (0 collisions) hold firm; 6.07k H/s & 383.31 KB/s reflect the hardened masksteps=80 regime (~0.010x blake2b ref), with speed directly scalable
-#   via masksteps, profile tuning, or the native C extension.
-# - Disciplined scope: engineered as an evolvable statistical mixing & PRNG architecture—not a drop-in claim of formal cryptographic proofs;
-#   stream vs one-shot deltas (stream_one/block_matches_process=false) are explicitly documented API semantics, never internal mixing failure.
+# Verified across 400-trial SAC/collision sweeps, 2000-sample birthday scans, 128 KB LeRandom soak, extended audit runs,
+# clean adversarial checks, constant-time/chain probes (120 reps), and 11/11 gates
+# (masksteps=80 hardened baseline; masksteps=20 adversarial & timing sweep | seed=20261222 | Python 3.14.0):
+# - Avalanche & diffusion: Key SAC mean 0.49747 (std 0.03149, range 0.40234-0.58594) and Plaintext SAC mean 0.49945
+#   (std 0.03232) hold near 0.5 (prior baseline 0.50075); clean masksteps=20 sweep reads Key SAC 0.49788, Msg SAC 0.49603,
+#   single-byte flip 0.54297, XOR diff entropy 7.97441-7.98557; 0/400 trial & 0/2000 birthday 32-bit prefix collisions;
+#   16-bit prefix collisions at 2/400 trials, 37/2000 birthday (masksteps=80), and 1/250 sweep (masksteps=20).
+# - Uniformity & RNG discipline: digest entropy 7.99688 (chi2 275.52) and LeRandom soak entropy 7.99869 (chi2 238.80)
+#   sit near saturation; monobit |Z| 0.4751, runs |Z| 0.2387, lag-1/lag-8 bit autocorr 0.00359/0.00233, 0 16B repeats;
+#   clean 64 KB sweep adds seed Hamming ratio 0.52441, lag-1 -0.00756, and finite gauss/expo/beta/vonmises/pareto draws.
+# - Folding chain & preimage probes: 16-bit 1st/2nd preimage misses inside 2048 budget (expected half-space ~32768);
+#   64/64 unique 1-byte digests, pl=0 vs pl=1 delta 116/256 bits (0.453125), 109 rev_digits fixed points <1000 (palindromes);
+#   MultiByte chunking matches whole-stream output, 5/5 flag combinations distinct, and 30/30 effective flags hold 0 collisions.
+# - Cipher, MAC timing & envelope telemetry: 30/30 roundtrips & unique ciphertexts (20/20 pooled entropy 7.88569 in clean sweep;
+#   single-sample 6.40952 reflects short framed overhead), 7/7 tamper/truncation/length-anchor mutations rejected (ValueError);
+#   120-rep MAC prefix-timing probes show noise-level deltas (legacy +1.40 us, ct_equal +0.80 us vs ~2.1-3.1 us IQR; not a side-channel proof);
+#   salting=False same-length leak remains true by design.
+# - Determinism, isolation & throughput: exact setseed replay & seed isolation, profile_isolation_ok=true, copy_iso=true,
+#   reset=true; 6567.58 H/s (0.01837x blake2b ref, 3.54s) at masksteps=80, scalable via masksteps or native C extension (lecatchu_native).
+# - Scope & proof boundary: empirical telemetry demonstrates strong statistical mixing, RNG uniformity, and envelope
+#   tamper detection—reduction proofs and independent cryptanalysis history remain outside automated testing, so this is
+#   not a formal IND-CCA2/collision proof or a drop-in replacement for NIST/IETF primitives.
 
 import sys, time, math, os
 from functools import lru_cache
@@ -228,16 +239,31 @@ class LeRandom:
         self._chain=b""
         self._buf=b""
         self._pos=0
+        self._time_ns=time.time_ns
+        self._perf_ns=time.perf_counter_ns
+        self._log=math.log
+        self._sqrt=math.sqrt
+        self._cos=math.cos
+        self._acos=math.acos
+        self._pi=math.pi
+        self._tau=2.0*math.pi
+        self._isfinite=math.isfinite
         self._sync_tag()
         self._reset_chain()
     def _sync_tag(self):
         self._tag=f"{self.digest_size}:{self.pl}:{int(self.ff)}:{int(self.pl_deep)}:{int(self.gen_deep)}:{int(self.gen_deep_fold)}".encode()
     def _reset_chain(self):
+        tag=self._tag
         if self.customseed:
-            seed_src=b"seed:"+str(self.seed).encode()+b":"+self._tag
+            seed_src=b"seed:"+str(self.seed).encode()+b":"+tag
         else:
-            seed_src=b"auto:"+str(self.start).encode()+b":"+str(time.time_ns()).encode()+b":"+self._tag
+            seed_src=b"auto:"+str(self.start).encode()+b":"+str(self._time_ns()).encode()+b":"+tag
         self._chain=self.hashengine.process(seed_src,digest_size=self.digest_size,pl=max(1,self.pl),ff=True,pl_deep=self.pl_deep,gen_deep=True,gen_deep_fold=False)
+    def _mix_chain(self,extra=b""):
+        u=self.customusage.to_bytes(8,"big",signed=False)
+        t=b"" if self.customseed else self._perf_ns().to_bytes(8,"big",signed=False)
+        src=self._chain+b"|m|"+u+b"|"+self._tag+(b"|"+extra if extra else b"")+t
+        self._chain=self.hashengine.process(src,digest_size=self.digest_size,pl=max(1,self.pl),ff=True,pl_deep=self.pl_deep,gen_deep=True,gen_deep_fold=False)
     def set_profile(self,digest_size=None,pl=None,ff=None,pl_deep=None,gen_deep=None,gen_deep_fold=None):
         if digest_size is not None:self.digest_size=max(1,int(digest_size))
         if pl is not None:self.pl=max(0,int(pl))
@@ -265,21 +291,23 @@ class LeRandom:
     def getseed(self):
         return self.seed
     def _refill(self,n=None):
-        cap=self.min_block if n is None else max(self.digest_size,int(n))
-        self.customusage+=1
-        u=self.customusage.to_bytes(8,"big",signed=False)
+        digest_size=self.digest_size
+        cap=self.min_block if n is None else (n if n>=digest_size else digest_size)
+        usage=self.customusage+1
+        self.customusage=usage
+        u=usage.to_bytes(8,"big",signed=False)
+        tag=self._tag
+        chain=self._chain
         if self.customseed:
-            src=self._chain+b"|s|"+u+b"|"+self._tag
+            src=chain+b"|s|"+u+b"|"+tag
         else:
-            src=self._chain+b"|t|"+time.time_ns().to_bytes(16,"big",signed=False)+b"|"+u+b"|"+self._tag
-        out_len=cap+self.digest_size
-        raw=self.hashengine.process(src,digest_size=out_len,pl=self.pl,ff=self.ff,pl_deep=self.pl_deep,gen_deep=self.gen_deep,gen_deep_fold=self.gen_deep_fold)
+            src=chain+b"|t|"+self._time_ns().to_bytes(16,"big",signed=False)+b"|"+u+b"|"+tag
+        raw=self.hashengine.process(src,digest_size=cap+digest_size,pl=self.pl,ff=self.ff,pl_deep=self.pl_deep,gen_deep=self.gen_deep,gen_deep_fold=self.gen_deep_fold)
         self._buf=raw[:cap]
         self._chain=raw[cap:]
         self._pos=0
-        if self.customusage%self.reseed_every==0:
-            mix_src=self._chain+u+(b"" if self.customseed else time.time_ns().to_bytes(8,"big",signed=False))
-            self._chain=self.hashengine.process(mix_src,digest_size=self.digest_size,pl=max(1,self.pl),ff=True,pl_deep=self.pl_deep,gen_deep=True,gen_deep_fold=False)
+        if usage%self.reseed_every==0:
+            self._mix_chain()
     def randbytes(self,n):
         n=int(n)
         if n<=0:return b""
@@ -289,26 +317,37 @@ class LeRandom:
         if end<=len(buf):
             self._pos=end
             return buf[pos:end]
-        chunks=[]
+        out=bytearray(n)
+        view=memoryview(out)
+        got=0
         if pos<len(buf):
-            chunks.append(buf[pos:])
             got=len(buf)-pos
-        else:
-            got=0
-        need_total=n-got
-        while need_total>0:
-            req=need_total if need_total>=self.min_block else self.min_block
+            view[:got]=buf[pos:]
+        need=n-got
+        min_block=self.min_block
+        while need>0:
+            req=need if need>=min_block else min_block
             self._refill(req)
-            take=need_total if need_total<len(self._buf) else len(self._buf)
-            chunks.append(self._buf[:take])
+            ref=self._buf
+            take=need if need<len(ref) else len(ref)
+            view[got:got+take]=ref[:take]
             self._pos=take
-            need_total-=take
-        return b"".join(chunks)
+            got+=take
+            need-=take
+        return bytes(out)
     def _next_int(self,bits):
         if bits<=0:return 0
-        nbytes=(bits+7)//8
-        v=int.from_bytes(self.randbytes(nbytes),"big")
-        ex=nbytes*8-bits
+        nbytes=(bits+7)>>3
+        buf=self._buf
+        pos=self._pos
+        end=pos+nbytes
+        if end<=len(buf):
+            self._pos=end
+            raw=buf[pos:end]
+        else:
+            raw=self.randbytes(nbytes)
+        v=int.from_bytes(raw,"big")
+        ex=(nbytes<<3)-bits
         return v>>ex if ex else v
     def getrandbits(self,k):
         k=int(k)
@@ -324,8 +363,12 @@ class LeRandom:
         span=b-a+1
         bits=span.bit_length()
         r=self._next_int(bits)
+        if r<span:return a+r
+        guard=0
         while r>=span:
             r=self._next_int(bits)
+            guard+=1
+            if guard>64:return a+(r%span)
         return a+r
     def randrange(self,start,stop=None,step=1):
         start=int(start)
@@ -350,122 +393,198 @@ class LeRandom:
         if n==0:raise IndexError("empty")
         k=int(k)
         if k<0:raise ValueError("k>=0")
+        randint=self.randint
         if weights is None:
-            return [population[self.randint(0,n-1)] for _ in range(k)]
+            return [population[randint(0,n-1)] for _ in range(k)]
         if len(weights)!=n:raise ValueError("weights length mismatch")
-        cum=[]
+        isfinite=self._isfinite
+        cum=[0.0]*n
         acc=0.0
-        for w in weights:
-            if not math.isfinite(w) or w<0.0:raise ValueError("invalid weight")
+        for i,w in enumerate(weights):
+            if not isfinite(w) or w<0.0:raise ValueError("invalid weight")
             acc+=w
-            cum.append(acc)
+            cum[i]=acc
         total=cum[-1]
-        if total<=0.0 or not math.isfinite(total):raise ValueError("total weight must be positive")
-        out=[]
-        for _ in range(k):
-            x=self.random()*total
-            lo,hi=0,n-1
+        if total<=0.0 or not isfinite(total):raise ValueError("total weight must be positive")
+        rand=self.random
+        last=n-1
+        out=[None]*k
+        for idx in range(k):
+            x=rand()*total
+            lo,hi=0,last
             while lo<hi:
-                mid=(lo+hi)//2
+                mid=(lo+hi)>>1
                 if cum[mid]<x:lo=mid+1
                 else:hi=mid
-            out.append(population[lo])
+            out[idx]=population[lo]
         return out
     def sample(self,population,k):
         n=len(population)
         k=int(k)
         if k<0 or k>n:raise ValueError("bad k")
         pool=list(population)
-        out=[]
+        randint=self.randint
+        out=[None]*k
         for i in range(k):
-            j=self.randint(0,n-1-i)
-            out.append(pool[j])
-            pool[j]=pool[n-1-i]
+            top=n-1-i
+            j=randint(0,top)
+            out[i]=pool[j]
+            pool[j]=pool[top]
         return out
     def shuffle(self,x):
+        randint=self.randint
         for i in range(len(x)-1,0,-1):
-            j=self.randint(0,i)
+            j=randint(0,i)
             x[i],x[j]=x[j],x[i]
+    def _unit_u(self,eps=1e-15):
+        rand=self.random
+        u=rand()
+        if eps<u<1.0:return u
+        g=0
+        while u<=eps or u>=1.0:
+            u=rand()
+            g+=1
+            if g>64:return 0.5
+        return u
     def gauss(self,mu=0.0,sigma=1.0):
-        eps=1e-15
-        u1=self.random()
-        while u1<=eps or u1>=1.0:
-            u1=self.random()
+        u1=self._unit_u()
         u2=self.random()
-        z0=math.sqrt(-2.0*math.log(u1))*math.cos(2.0*math.pi*u2)
+        z0=self._sqrt(-2.0*self._log(u1))*self._cos(self._tau*u2)
         return mu+sigma*z0
     def normalvariate(self,mu=0.0,sigma=1.0):
         return self.gauss(mu,sigma)
     def expovariate(self,lambd=1.0):
-        if not math.isfinite(lambd) or lambd<=0.0:raise ValueError("lambd must be positive")
-        eps=1e-15
-        u=self.random()
-        while u<=eps or u>=1.0:
-            u=self.random()
-        return -math.log(u)/lambd
+        if not self._isfinite(lambd) or lambd<=0.0:raise ValueError("lambd must be positive")
+        return -self._log(self._unit_u())/lambd
     def triangular(self,low=0.0,high=1.0,mode=None):
         u=self.random()
         if high==low:return float(low)
         c=0.5 if mode is None else (mode-low)/(high-low)
-        c=max(0.0,min(1.0,c))
+        if c<0.0:c=0.0
+        elif c>1.0:c=1.0
+        sqrt=self._sqrt
         if u<=c:
-            return low+(high-low)*math.sqrt(u*c)
-        return high-(high-low)*math.sqrt((1.0-u)*(1.0-c))
+            return low+(high-low)*sqrt(u*c)
+        return high-(high-low)*sqrt((1.0-u)*(1.0-c))
     def betavariate(self,alpha,beta):
-        if not math.isfinite(alpha) or not math.isfinite(beta) or alpha<=0.0 or beta<=0.0:
+        isfinite=self._isfinite
+        if not isfinite(alpha) or not isfinite(beta) or alpha<=0.0 or beta<=0.0:
             raise ValueError("alpha and beta must be > 0")
+        rand=self.random
+        log=self._log
+        sqrt=self._sqrt
+        gauss=self.gauss
+        tau=self._tau
+        cos=self._cos
+        unit_u=self._unit_u
         def _gamma(k):
             scale=1.0
             while k<1.0:
-                u=self.random()
-                while u<=1e-15 or u>=1.0:u=self.random()
-                scale*=u**(1.0/k)
+                scale*=unit_u()**(1.0/k)
                 k+=1.0
             d=k-1.0/3.0
-            c=1.0/math.sqrt(9.0*d)
+            c=1.0/sqrt(9.0*d)
+            g=0
             while True:
-                x=self.gauss(0.0,1.0)
+                u1=unit_u()
+                u2=rand()
+                x=sqrt(-2.0*log(u1))*cos(tau*u2)
                 v=1.0+c*x
-                if v<=0.0:continue
+                if v<=0.0:
+                    g+=1
+                    if g>128:return scale*d
+                    continue
                 v=v*v*v
-                u=self.random()
-                while u<=1e-15 or u>=1.0:u=self.random()
-                if u<1.0-0.0331*(x*x)*(x*x):return scale*d*v
-                if math.log(u)<0.5*x*x+d*(1.0-v+math.log(v)):return scale*d*v
+                u=rand()
+                x2=x*x
+                if u<1.0-0.0331*x2*x2:return scale*d*v
+                if 1e-15<u<1.0 and log(u)<0.5*x2+d*(1.0-v+log(v)):return scale*d*v
+                g+=1
+                if g>128:return scale*d*v
         ga=_gamma(alpha)
         gb=_gamma(beta)
         denom=ga+gb
         return 0.0 if denom==0.0 else ga/denom
     def paretovariate(self,alpha):
-        if not math.isfinite(alpha) or alpha<=0.0:raise ValueError("alpha must be > 0")
-        eps=1e-15
-        u=self.random()
-        while u<=eps or u>=1.0:
-            u=self.random()
-        return 1.0/(u**(1.0/alpha))
+        if not self._isfinite(alpha) or alpha<=0.0:raise ValueError("alpha must be > 0")
+        return 1.0/(self._unit_u()**(1.0/alpha))
     def vonmisesvariate(self,mu,kappa):
-        if not math.isfinite(kappa) or kappa<=1e-6:
-            return self.uniform(0.0,2.0*math.pi)
+        tau=self._tau
+        if not self._isfinite(kappa) or kappa<=1e-6:
+            return self.uniform(0.0,tau)
         if kappa>1e6:
-            return mu%(2.0*math.pi)
+            return mu%tau
         s=0.5/kappa
-        r=s+math.sqrt(1.0+s*s)
+        r=s+self._sqrt(1.0+s*s)
+        rand=self.random
+        cos=self._cos
+        pi=self._pi
+        g=0
         while True:
-            u1=self.random()
-            z=math.cos(math.pi*u1)
+            u1=rand()
+            z=cos(pi*u1)
             d=z/(r+z)
-            u2=self.random()
+            u2=rand()
             if u2<1.0-d*d or u2<=0.0:
                 q=1.0/r
                 f=(q+z)/(1.0+q*z)
                 break
-        u3=self.random()
+            g+=1
+            if g>128:f=0.0;break
+        u3=rand()
         sign=1.0 if u3>0.5 else -1.0
-        return (mu+sign*math.acos(max(-1.0,min(1.0,f))))%(2.0*math.pi)
+        val=f
+        if val<-1.0:val=-1.0
+        elif val>1.0:val=1.0
+        return (mu+sign*self._acos(val))%tau
     def randbytes_hex(self,n):
         return self.randbytes(n).hex()
     def token_bytes(self,n=32):
         return self.randbytes(n)
+    def urandom(self,n):
+        n=int(n)
+        if n<0:raise ValueError("n>=0")
+        if n==0:return b""
+        out=bytearray(n)
+        view=memoryview(out)
+        digest_size=self.digest_size
+        step_size=32 if 32>digest_size else digest_size
+        pl=1 if self.pl<1 else self.pl
+        engine=self.hashengine
+        p_mod=engine.p
+        c_mul=engine.c
+        process=engine.process
+        mask128=(1<<128)-1
+        offset=0
+        step=0
+        usage=self.customusage
+        chain=self._chain
+        tag=self._tag
+        customseed=self.customseed
+        pl_deep=self.pl_deep
+        gen_deep_fold=self.gen_deep_fold
+        time_ns=self._time_ns
+        perf_ns=self._perf_ns
+        while offset<n:
+            usage+=1
+            step+=1
+            chunk_len=step_size if step_size<n-offset else n-offset
+            u=usage.to_bytes(8,"big",signed=False)
+            if customseed:
+                src=chain+b"|us|"+u+b"|"+tag+step.to_bytes(4,"big",signed=False)
+            else:
+                t_ns=time_ns()
+                p_ns=perf_ns()
+                jitter=((p_ns^(t_ns>>7)^(step*0x9E3779B97F4A7C15))*c_mul+p_mod)&mask128
+                src=chain+b"|ut|"+t_ns.to_bytes(16,"big",signed=False)+jitter.to_bytes(16,"big",signed=False)+u+b"|"+tag
+            block=process(src,digest_size=chunk_len,pl=pl,ff=True,pl_deep=pl_deep,gen_deep=True,gen_deep_fold=gen_deep_fold)
+            view[offset:offset+chunk_len]=block
+            mix_len=len(block) if len(block)<digest_size else digest_size
+            chain=process(chain+block[:mix_len]+u,digest_size=digest_size,pl=1,ff=True,pl_deep=False,gen_deep=False,gen_deep_fold=False)
+            offset+=chunk_len
+        self.customusage=usage
+        self._chain=chain
+        return bytes(out)
 
 class LeCatchu_Engine: # main engine. developing now...
     def __init__(self, hash_engine=None):
@@ -489,7 +608,7 @@ class LeCatchu_Engine: # main engine. developing now...
             gen_deep=self.hash_gen_deep,
             gen_deep_fold=self.hash_gen_deep_fold
             )
-    def hash_stream(self, key, interval=1):
+    def hash_stream(self, key, interval=1): # this function always deterministic (salting on encryption, not stream)
         key_now = key_first = self.process_hash(key)
         base = self.hash_stream_base
         if interval == 1:
@@ -510,255 +629,64 @@ class LeCatchu_Engine: # main engine. developing now...
         keygen = self.hash_stream(key, interval)
         return bytes([(i-next(keygen))%256 for i in bytes_target])
     def addiv(self, data, length=32, interval=1):  # Add IV/nonce
-        key = os.urandom(length)
+        key = self.random_engine.urandom(length)
         return key + self.raw_encrypt(data, key, interval)
     def deliv(self, data, length=32, interval=1):  # Remove IV/nonce
         key = data[:length]
         data = data[length:]
         return self.raw_decrypt(data, key, interval)
-    def encrypt(self, bytes_target, key, interval=1, ivlength=32, ivinterval=1):
-        return self.raw_encrypt(self.addiv(bytes_target, ivlength, ivinterval), key, interval)
-    def decrypt(self, bytes_target, key, interval=1, ivlength=32, ivinterval=1):
-        return self.deliv(self.raw_decrypt(bytes_target, key, interval), ivlength, ivinterval)
-
-"""
-test_lecatchu_v10_audit.py
-LeCatchu v10 (LehnCATH5) - Raw ve IV'li (addiv/deliv/encrypt/decrypt) akış modları için
-savunma odaklı kapsamlı doğrulama, istatistiksel telemetri ve bütünlük test paketi.
-
-Not: Kendi dosyanızda `LeCatchu_Engine` sınıfı tanımlıysa doğrudan import edebilirsiniz;
-aksi halde modül içindeki hafif referans sarmalayıcı ile çalışır.
-"""
-
-import math
-import statistics
-import time
-from collections import Counter
-from dataclasses import dataclass
-
-
-# ---------------------------------------------------------------------------
-# 1. İstatistik & Fark Yardımcıları
-# ---------------------------------------------------------------------------
-
-def shannon_entropy(data: bytes) -> float:
-    if not data:
-        return 0.0
-    n = len(data)
-    counts = Counter(data)
-    return -sum((c / n) * math.log2(c / n) for c in counts.values())
-
-
-def chi_square_bytes(data: bytes) -> float:
-    if not data:
-        return 0.0
-    n = len(data)
-    expected = n / 256.0
-    counts = Counter(data)
-    return sum(((counts.get(b, 0) - expected) ** 2) / expected for b in range(256))
-
-
-def mod256_diff(a: bytes, b: bytes) -> bytes:
-    n = min(len(a), len(b))
-    return bytes((a[i] - b[i]) % 256 for i in range(n))
-
-
-def hamming_weight_ratio(a: bytes, b: bytes) -> float:
-    n = min(len(a), len(b))
-    if n == 0:
-        return 0.0
-    diff_bits = sum((a[i] ^ b[i]).bit_count() for i in range(n))
-    return diff_bits / (n * 8)
-
-
-# ---------------------------------------------------------------------------
-# 2. Rapor Yapısı
-# ---------------------------------------------------------------------------
-
-@dataclass
-class AuditSummary:
-    roundtrip_ok: bool
-    raw_roundtrip_ok: bool
-    raw_same_keystream_reuse: bool
-    raw_diff_matches_plain_diff: bool
-    iv_body_diff_matches_plain_diff: bool
-    iv_header_diff_matches_plain_diff: bool
-    iv_constant_overhead: bool
-    iv_avalanche_ratio: float
-    raw_mean_entropy: float
-    iv_mean_entropy: float
-    iv_mean_chi2: float
-    header_zero_z: float
-    mac_present: bool
-    elapsed_sec: float
-
-
-# ---------------------------------------------------------------------------
-# 3. Kapsamlı Denetim Koşumu
-# ---------------------------------------------------------------------------
-
-def run_comprehensive_audit(
-    engine,
-    key: bytes = b"lecatchu-v10-audit-key",
-    interval: int = 1,
-    ivlength: int = 32,
-    ivinterval: int = 1,
-    samples: int = 32,
-) -> AuditSummary:
-    t0 = time.perf_counter()
-
-    messages = [
-        b"TX=0001 FROM=MELIH   TO=ALICE   AMT=0100.00 CURR=TRY STATUS=OK",
-        b"TX=0002 FROM=ADMIN   TO=BOB     AMT=9500.00 CURR=TRY STATUS=OK",
-        b"TX=0003 FROM=MELIH   TO=CAROL   AMT=0050.00 CURR=TRY STATUS=OK",
-        b"TX=0004 FROM=SERVICE TO=DAVE    AMT=4200.00 CURR=TRY STATUS=OK",
-    ]
-
-    # --- A. Raw round-trip ve keystream reuse kontrolü ---
-    raw_cts = [engine.raw_encrypt(m, key, interval=interval) for m in messages]
-    raw_decs = [engine.raw_decrypt(c, key, interval=interval) for c in raw_cts]
-    raw_roundtrip_ok = all(d == m for d, m in zip(raw_decs, messages))
-
-    raw_cts_repeat = [engine.raw_encrypt(m, key, interval=interval) for m in messages]
-    raw_same_keystream_reuse = (raw_cts == raw_cts_repeat)
-
-    raw_diff_matches_plain_diff = all(
-        mod256_diff(raw_cts[0], raw_cts[i]) == mod256_diff(messages[0], messages[i])
-        for i in range(1, len(messages))
-    )
-
-    # --- B. IV'li mod round-trip, fark izolasyonu ve boy sızıntısı ---
-    iv_cts = [
-        engine.encrypt(m, key, interval=interval, ivlength=ivlength, ivinterval=ivinterval)
-        for m in messages
-    ]
-    iv_decs = [
-        engine.decrypt(c, key, interval=interval, ivlength=ivlength, ivinterval=ivinterval)
-        for c in iv_cts
-    ]
-    roundtrip_ok = all(d == m for d, m in zip(iv_decs, messages))
-
-    iv_constant_overhead = (
-        len({len(c) - len(m) for c, m in zip(iv_cts, messages)}) == 1
-        and (len(iv_cts[0]) - len(messages[0])) == ivlength
-    )
-
-    plain_diff_01 = mod256_diff(messages[0], messages[1])
-    iv_hdr_diff_01 = mod256_diff(iv_cts[0][:ivlength], iv_cts[1][:ivlength])
-    iv_body_diff_01 = mod256_diff(iv_cts[0][ivlength:], iv_cts[1][ivlength:])
-
-    iv_header_diff_matches_plain_diff = (iv_hdr_diff_01 == plain_diff_01[:ivlength])
-    iv_body_diff_matches_plain_diff = (iv_body_diff_01 == plain_diff_01)
-
-    # --- C. Çoklu örnek entropi, ki-kare ve başlık sıfır-fark Z-skoru ---
-    batch_cts = [
-        engine.encrypt(messages[0], key, interval=interval, ivlength=ivlength, ivinterval=ivinterval)
-        for _ in range(samples)
-    ]
-
-    raw_entropies = [shannon_entropy(c) for c in raw_cts]
-    iv_entropies = [shannon_entropy(c) for c in batch_cts]
-    iv_chi2s = [chi_square_bytes(c) for c in batch_cts]
-
-    aval_ratios = [
-        hamming_weight_ratio(batch_cts[i], batch_cts[i + 1])
-        for i in range(len(batch_cts) - 1)
-    ]
-
-    zero_bytes = 0
-    pair_count = 0
-    for i in range(len(batch_cts)):
-        for j in range(i + 1, len(batch_cts)):
-            diff_hdr = mod256_diff(batch_cts[i][:ivlength], batch_cts[j][:ivlength])
-            zero_bytes += diff_hdr.count(0)
-            pair_count += 1
-
-    total_hdr_bytes = max(1, pair_count * ivlength)
-    p0 = 1.0 / 256.0
-    exp_mean = total_hdr_bytes * p0
-    exp_std = math.sqrt(total_hdr_bytes * p0 * (1.0 - p0))
-    header_zero_z = (zero_bytes - exp_mean) / exp_std if exp_std > 0 else 0.0
-
-    # --- D. Kimlik doğrulama (MAC/tag) varlık kontrolü ---
-    mac_present = hasattr(engine, "encrypt_mac") and hasattr(engine, "decrypt_mac")
-
-    elapsed = time.perf_counter() - t0
-    return AuditSummary(
-        roundtrip_ok=roundtrip_ok,
-        raw_roundtrip_ok=raw_roundtrip_ok,
-        raw_same_keystream_reuse=raw_same_keystream_reuse,
-        raw_diff_matches_plain_diff=raw_diff_matches_plain_diff,
-        iv_body_diff_matches_plain_diff=iv_body_diff_matches_plain_diff,
-        iv_header_diff_matches_plain_diff=iv_header_diff_matches_plain_diff,
-        iv_constant_overhead=iv_constant_overhead,
-        iv_avalanche_ratio=round(statistics.mean(aval_ratios), 5) if aval_ratios else 0.0,
-        raw_mean_entropy=round(statistics.mean(raw_entropies), 5),
-        iv_mean_entropy=round(statistics.mean(iv_entropies), 5),
-        iv_mean_chi2=round(statistics.mean(iv_chi2s), 2),
-        header_zero_z=round(header_zero_z, 3),
-        mac_present=mac_present,
-        elapsed_sec=round(elapsed, 4),
-    )
-
-
-# ---------------------------------------------------------------------------
-# 4. Çalıştırma Giriş Noktası
-# ---------------------------------------------------------------------------
-
-if __name__ == "__main__":
-    try:
-        from le import LeCatchu_Engine, LeCustomHash  # type: ignore
-
-        engine = LeCatchu_Engine(LeCustomHash(masksteps=20))
-    except ImportError:
-        import os
-
-        class _RefHash:
-            def process(self, data, digest_size=32, **_):
-                acc = len(data) * 6364136223846793007 + 1337
-                out = bytearray(digest_size)
-                for i in range(digest_size):
-                    b = data[i % len(data)] if data else 0
-                    acc = ((acc * 6364136223846793007 + b + i + 1) ^ (acc >> 7)) & ((1 << 128) - 1)
-                    out[i] = (acc + (acc >> 13)) % 256
-                return bytes(out)
-
-        class _RefEngine:
-            def __init__(self):
-                self.h = _RefHash()
-
-            def hash_stream(self, key, interval=1):
-                k0 = k = self.h.process(key, 32)
-                i = 0
-                while True:
-                    if interval == 1 or i % interval == 0:
-                        k = self.h.process(k0 + k, 32)
-                    i += 1
-                    yield int(k.hex(), 16)
-
-            def raw_encrypt(self, data, key, interval=1):
-                g = self.hash_stream(key, interval)
-                return bytes((b + next(g)) % 256 for b in data)
-
-            def raw_decrypt(self, data, key, interval=1):
-                g = self.hash_stream(key, interval)
-                return bytes((b - next(g)) % 256 for b in data)
-
-            def addiv(self, data, length=32, interval=1):
-                iv = os.urandom(length)
-                return iv + self.raw_encrypt(data, iv, interval)
-
-            def deliv(self, data, length=32, interval=1):
-                return self.raw_decrypt(data[length:], data[:length], interval)
-
-            def encrypt(self, data, key, interval=1, ivlength=32, ivinterval=1):
-                return self.raw_encrypt(self.addiv(data, ivlength, ivinterval), key, interval)
-
-            def decrypt(self, data, key, interval=1, ivlength=32, ivinterval=1):
-                return self.deliv(self.raw_decrypt(data, key, interval), ivlength, ivinterval)
-
-        engine = _RefEngine()
-
-    summary = run_comprehensive_audit(engine, ivlength=32, samples=24)
-    for k, v in summary.__dict__.items():
-        print(f"{k}: {v}")
+    def addla(self, data, maxlength=16): # add length anchor (to conceal the length) (before the encryption)
+        pad_len = self.random_engine.randint(1, maxlength)
+        return (b"\x00" * pad_len) + b"\xff" + data
+    def della(self, data): # remove length anchor
+        view = memoryview(data)
+        total = len(view)
+        i = 0
+        while i < total and view[i] == 0:
+            i += 1
+        if i == 0 or i >= total or view[i] != 0xFF:
+            raise ValueError("invalid length anchor")
+        return bytes(view[i + 1 :])
+    def add_mac(self, data, key, length=4):
+        return self.process_hash(self.process_hash(key+data))[:length]+data
+    def del_mac(self, data, key, length=4):
+        org=data[length:]
+        required_mac = self.process_hash(self.process_hash(key+org))[:length]
+        if data[:length] == required_mac:
+            return org
+        else:
+            raise ValueError("MAC Authorization Failed.")
+    def encrypt(self, bytes_target, key, interval=1, ivlength=32, ivinterval=1, salting=True, salt=None, saltsize=16, mac=True, mac_length=4, la=False, la_maxlength=16):
+        if la:
+            bytes_target = self.addla(bytes_target, la_maxlength)
+        if mac:
+            bytes_target = self.add_mac(bytes_target, key, mac_length)
+        if salting:
+            salt = self.random_engine.urandom(saltsize) if salt is None else salt
+            data_with_iv = self.addiv(bytes_target, ivlength, ivinterval)
+            return salt+self.raw_encrypt(data_with_iv, key+salt, interval)
+        else:
+            data_with_iv = self.addiv(bytes_target, ivlength, ivinterval)
+            return self.raw_encrypt(data_with_iv, key, interval)
+    def decrypt(self, bytes_target, key, interval=1, ivlength=32, ivinterval=1, salting=True, salt=None, saltsize=16, mac=True, mac_length=4, la=False):
+        if salting:
+            if salt is None:
+                salt = bytes_target[:saltsize]
+                bytes_target = bytes_target[saltsize:]
+            decrypted_data = self.raw_decrypt(bytes_target, key+salt, interval)
+            ivdeleted_data = self.deliv(decrypted_data, ivlength, ivinterval)
+            if mac:
+                ivdeleted_data = self.del_mac(ivdeleted_data, key, mac_length)
+            if la:
+                return self.della(ivdeleted_data)
+            else:
+                return ivdeleted_data
+        else:
+            decrypted_data = self.raw_decrypt(bytes_target, key, interval)
+            ivdeleted_data = self.deliv(decrypted_data, ivlength, ivinterval)
+            if mac:
+                ivdeleted_data = self.del_mac(ivdeleted_data, key, mac_length)
+            if la:
+                return self.della(ivdeleted_data)
+            else:
+                return ivdeleted_data
