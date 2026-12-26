@@ -26,10 +26,15 @@
 # NOTE / PERSPECTIVE (LeCatchu v10 - LehnCATH5):
 # Designed not merely as a rigid cryptographic standard, but as a customizable, evolvable cryptography
 # and mixing engine—built from zero dependencies as an artistic craft with mathematical intent.
+# Its architecture separates tunable mixing parameters (masksteps/intr, p, c, s1..s3, pl/ff/pl_deep/gen_deep),
+# stateful stream/block hash objects, seeded/unseeded LeRandom distributions, and layered envelope
+# primitives (salt, IV/nonce, length-anchor padding, MAC) inside a single self-contained engine.
 # Do not mistake being non-standard for being inherently insecure; standards reflect historical consensus
 # and institutional adoption, whereas novel architectures earn evaluation on their own mechanics, telemetry,
-# and resistance to analysis. Read the system first, understand its parameters and trade-offs, and avoid
-# knee-jerk judgment before testing it on its own terms.
+# and resistance to analysis. Read the system first, understand its parameters and trade-offs—such as
+# raw_encrypt stream malleability, unauthenticated keystream reuse without per-message nonces, and
+# asymmetric encrypt_full/decrypt_full envelope options—and avoid knee-jerk judgment before testing it on
+# its own terms.
 
 # NOTE / SECURITY & TELEMETRY PROOF (LeCatchu v10 - LehnCATH5):
 # Verified across 400-trial SAC/collision sweeps, 2000-sample birthday scans, 128 KB LeRandom soak, extended audit runs,
