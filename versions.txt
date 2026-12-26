@@ -8,3 +8,4 @@ LeCatchu v6 Standart: May 2025
 LeCatchu v7 LehnCATH4: September 2025
 LeCatchu v8 LehnCATH4: November 2025
 LeCatchu v9 LehnCATH4: December 2025
+LeCatchu v10 LehnCATH5: December 2026
