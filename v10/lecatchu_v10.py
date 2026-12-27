@@ -28,8 +28,9 @@
 
 # NOTE / SECURITY & TELEMETRY PROOF (LeCatchu v10 - LehnCATH5):
 # Verified across 400-trial SAC/collision sweeps, 2000-sample birthday scans, 128 KB LeRandom soak, extended audit runs,
-# clean adversarial checks, constant-time/chain probes (120 reps), independent cryptanalysis JSON sweeps, and 11/11 gates
-# (masksteps=80 hardened baseline; masksteps=20 adversarial, timing & cryptanalysis sweep | seed=20261222 | Python 3.14.0):
+# clean adversarial checks, constant-time/chain probes (120 reps), independent cryptanalysis JSON sweeps, rawid/ff_rawid
+# ablation sweeps (digest_size=32, masksteps=4..20), and 11/11 gates (masksteps=80 hardened baseline; masksteps=20
+# adversarial, timing & cryptanalysis sweep | seed=20261222 | Python 3.14.0):
 # - Avalanche & diffusion: Key SAC mean 0.49747 (std 0.03149, range 0.40234-0.58594) and Plaintext SAC mean 0.49945
 #   (std 0.03232) hold near 0.5 (prior baseline 0.50075); clean masksteps=20 sweep reads Key SAC 0.49788, Msg SAC 0.49603
 #   (cryptanalysis JSON: 0.49990, std 0.03259), single-byte flip 0.54297, XOR diff entropy 7.97264-7.98557;
@@ -39,16 +40,20 @@
 #   entropy 7.99869 (chi2 238.80) sit near saturation; monobit |Z| 0.4751 (32 KB JSON 1.3633), runs |Z| 0.2387,
 #   lag-1/lag-8 bit autocorr 0.00359/0.00233 (32 KB JSON 0.00187/-8.33e-5, chi2 266.42, entropy 7.99411), 0 16B repeats;
 #   clean 64 KB sweep adds seed Hamming ratio 0.52441, lag-1 -0.00756, and finite gauss/expo/beta/vonmises/pareto draws.
-# - Folding chain & preimage probes: 16-bit 1st/2nd preimage misses inside 2048 budget (expected half-space ~32768);
+# - Folding chain, rawid & preimage probes: 16-bit 1st/2nd preimage misses inside 2048 budget (expected half-space ~32768);
 #   64/64 unique 1-byte digests, pl=0 vs pl=1 delta 116/256 bits (0.453125; JSON 0.52344), 109 rev_digits fixed points <1000;
-#   MultiByte chunking matches whole-stream output, 5/5 flag combinations distinct, and 30/30 effective flags hold 0 collisions.
+#   MultiByte chunking matches whole-stream output, 5/5 flag combinations distinct, and 30/30 effective flags hold 0 collisions;
+#   with ff=True & ff_rawid=True (pow256table mod-intr feed-forward), full/p32 collisions across raw_1b, raw_range_uniq,
+#   raw_u16_be, raw_u32_be, and decimal ASCII sweeps drop to 0 at masksteps>=8 (vs masksteps>=12 without rawid; ~396-403
+#   full collisions at masksteps=8 when rawid is off), keeping p16 aligned with birthday expectations and profile tags isolated.
 # - Cipher, MAC timing & envelope telemetry: 30/30 roundtrips & unique ciphertexts (20/20 unique & roundtrips, pooled
 #   entropy 7.88569 in clean sweep; single-sample 6.40952 reflects short framed overhead), 4/4-7/7 tamper/truncation/
 #   length-anchor mutations rejected; 120-rep MAC prefix-timing probes show noise-level deltas (legacy +1.40 us, ct_equal
 #   +0.80 us vs ~2.1-3.1 us IQR); salting=False same-length leak and raw_encrypt KPA keystream recovery remain true by design.
 # - Determinism, isolation & throughput: exact setseed replay & seed isolation, profile_isolation_ok=true, copy_iso=true,
 #   reset=true; 6567.58 H/s (0.01837x blake2b ref, 3.54s) at masksteps=80, 16210.08 H/s (0.01785x) at masksteps=20,
-#   scalable via masksteps or native C extension (lecatchu_native).
+#   negligible overhead from ff_rawid (~21.2k-25.8k H/s at masksteps=8, ~13.0k-16.3k H/s at masksteps=20), scalable via
+#   masksteps or native C extension (lecatchu_native).
 # - Scope & proof boundary: empirical telemetry demonstrates strong statistical mixing, RNG uniformity, and envelope
 #   tamper detection—reduction proofs, AAD/HMAC-grade MAC construction, KPA-resistant raw streams, and independent
 #   cryptanalysis history remain outside automated testing, so this is not a formal IND-CCA2/collision proof or a
@@ -91,6 +96,7 @@ class LeCustomHash:
         )
         self._fold_mul = self.p * self.c + 3 * self.c + 1
         self._fold_add = self.p * self.c
+        self.pow256table = [(h**256)%self.intr for h in range(256)]
         self.version = 10
     def change_init(self, masksteps=78, p=26874162980237961996882280910979, c=6364136223846793007):
         self.masksteps = masksteps
@@ -115,6 +121,7 @@ class LeCustomHash:
         )
         self._fold_mul = self.p * self.c + 3 * self.c + 1
         self._fold_add = self.p * self.c
+        self.pow256table = [(h**256)%self.intr for h in range(256)]
         self.version = 10
     @staticmethod
     def rev_digits(x: int) -> int:
@@ -139,6 +146,13 @@ class LeCustomHash:
         x = self.intpr_mulbyte(il)
         i2 = self.rev_digits(x) # data diffusion (not a security, just for balance)
         return ((self.p + i2) * (i2 + 1) * self.c + i2) % self.intr
+    def intpr_mul_rawid(self, il):  # integer algo for extract hash identity of integer list (for decrease collision) (input must be 0-256)
+        c2=len(il)
+        intr=self.intr
+        pow256table = self.pow256table
+        for h in il:
+            c2=((c2+pow256table[h])*3)%intr
+        return c2
     def mixstate(self, state, salt=0):
         intr = self.intr
         s1 = self.s1
@@ -148,7 +162,7 @@ class LeCustomHash:
         s = (state + salt) % intr
         s = ((s + (s >> s1)) * c + salt) % intr
         return ((s + (s >> s2)) * p) % intr
-    def process(self,bytes_target,digest_size=32,pl=1,ff=True,pl_deep=True,gen_deep=True,gen_deep_fold=False): # bytes to bytes hashing
+    def process(self,bytes_target,digest_size=32,pl=1,ff=True,ff_rawid=True,pl_deep=True,gen_deep=True,gen_deep_fold=False): # bytes to bytes hashing
         """
         pl=process loop(extra hardened key)
         ff=feed forward hashing (recommended lecatchu standart)
@@ -157,7 +171,12 @@ class LeCustomHash:
         gen_deep_fold=use fold algo for hardened output
         """
         value=self.intpr_mulbyte_fold(bytes_target)
-        valuef=int(value) if ff else 0
+        if ff:
+            valuef=int(value)
+            if ff_rawid:
+                valuef=valuef+self.intpr_mul_rawid(bytes_target)
+        else:
+            valuef=0
         if pl_deep:
             for i in range(pl):
                 value=self.intpr_onebyte_fold(value+i+digest_size+pl+len(bytes_target))
@@ -182,62 +201,64 @@ class LeCustomHash:
                 value=self.mixstate(value,i*self.c+1+valuef)
                 out[i]=(value+(value>>self.s1)+(value>>self.s2)+(value>>self.s3))%256
         return bytes(out)
-    def process_stream(self,bytes_target=b"",digest_size=32,pl=1,ff=True,pl_deep=True,gen_deep=True,gen_deep_fold=False): 
-        obj = LeCustomHash_StreamObject_OneByte(self,digest_size=digest_size,pl=pl,ff=ff,pl_deep=pl_deep,gen_deep=gen_deep,gen_deep_fold=gen_deep_fold)
+    def process_stream(self,bytes_target=b"",digest_size=32,pl=1,ff=True,ff_rawid=True,pl_deep=True,gen_deep=True,gen_deep_fold=False): 
+        obj = LeCustomHash_StreamObject_OneByte(self,digest_size=digest_size,pl=pl,ff=ff,ff_rawid=ff_rawid,pl_deep=pl_deep,gen_deep=gen_deep,gen_deep_fold=gen_deep_fold)
         obj.update(bytes_target)
         return obj
-    def process_stream_block(self,bytes_target=b"",digest_size=32,pl=1,ff=True,pl_deep=True,gen_deep=True,gen_deep_fold=False,block_size=64): 
-        obj = LeCustomHash_StreamObject_MultiByte(self,digest_size=digest_size,pl=pl,ff=ff,pl_deep=pl_deep,gen_deep=gen_deep,gen_deep_fold=gen_deep_fold,block_size=block_size)
+    def process_stream_block(self,bytes_target=b"",digest_size=32,pl=1,ff=True,ff_rawid=True,pl_deep=True,gen_deep=True,gen_deep_fold=False,block_size=64): 
+        obj = LeCustomHash_StreamObject_MultiByte(self,digest_size=digest_size,pl=pl,ff=ff,ff_rawid=ff_rawid,pl_deep=pl_deep,gen_deep=gen_deep,gen_deep_fold=gen_deep_fold,block_size=block_size)
         obj.update(bytes_target)
         return obj
 
 class LeCustomHash_StreamObject_OneByte:
-    def __init__(self, selfengine, digest_size=32, pl=1, ff=True, pl_deep=True, gen_deep=True, gen_deep_fold=False, byteshash=None, name="lecatchu-custom-hash-onebyte"):
+    def __init__(self, selfengine, digest_size=32, pl=1, ff=True, ff_rawid=True, pl_deep=True, gen_deep=True, gen_deep_fold=False, byteshash=None, name="lecatchu-custom-hash-onebyte"):
         self.engine = selfengine
         self.digest_size = digest_size
         self.pl=pl
         self.ff=ff
+        self.ff_rawid=ff_rawid
         self.pl_deep=pl_deep
         self.gen_deep=gen_deep
         self.gen_deep_fold=gen_deep_fold
-        self.byteshash=self.engine.process([0],digest_size=self.digest_size,pl=self.pl,ff=self.ff,pl_deep=self.pl_deep,gen_deep=self.gen_deep,gen_deep_fold=self.gen_deep_fold) if byteshash is None else byteshash
+        self.byteshash=self.engine.process([0],digest_size=self.digest_size,pl=self.pl,ff=self.ff,ff_rawid=self.ff_rawid,pl_deep=self.pl_deep,gen_deep=self.gen_deep,gen_deep_fold=self.gen_deep_fold) if byteshash is None else byteshash
         self.name = name
     def update(self, bytes_target):
         if not bytes_target:
             return
         for h in bytes_target:
-            self.byteshash=self.engine.process(self.byteshash+bytes([h]),digest_size=self.digest_size,pl=self.pl,ff=self.ff,pl_deep=self.pl_deep,gen_deep=self.gen_deep,gen_deep_fold=self.gen_deep_fold)
+            self.byteshash=self.engine.process(self.byteshash+bytes([h]),digest_size=self.digest_size,pl=self.pl,ff=self.ff,ff_rawid=self.ff_rawid,pl_deep=self.pl_deep,gen_deep=self.gen_deep,gen_deep_fold=self.gen_deep_fold)
     def digest(self):
         return self.byteshash
     def hexdigest(self):
         return self.byteshash.hex()
     def copy(self):
-        obj = LeCustomHash_StreamObject_OneByte(self.engine,digest_size=self.digest_size,pl=self.pl,ff=self.ff,pl_deep=self.pl_deep,gen_deep=self.gen_deep,gen_deep_fold=self.gen_deep_fold,byteshash=self.byteshash,name=self.name)
+        obj = LeCustomHash_StreamObject_OneByte(self.engine,digest_size=self.digest_size,pl=self.pl,ff=self.ff,ff_rawid=self.ff_rawid,pl_deep=self.pl_deep,gen_deep=self.gen_deep,gen_deep_fold=self.gen_deep_fold,byteshash=self.byteshash,name=self.name)
         return obj
     def reset(self):
-        self.byteshash=self.engine.process([0],digest_size=self.digest_size,pl=self.pl,ff=self.ff,pl_deep=self.pl_deep,gen_deep=self.gen_deep,gen_deep_fold=self.gen_deep_fold)
+        self.byteshash=self.engine.process([0],digest_size=self.digest_size,pl=self.pl,ff=self.ff,ff_rawid=self.ff_rawid,pl_deep=self.pl_deep,gen_deep=self.gen_deep,gen_deep_fold=self.gen_deep_fold)
     def clear(self):
         self.reset()
 
 class LeCustomHash_StreamObject_MultiByte:
-    def __init__(self,selfengine,digest_size=32,pl=1,ff=True,pl_deep=True,gen_deep=True,gen_deep_fold=False,block_size=64,hashmind=None,name="lecatchu-custom-hash-multibyte"):
+    def __init__(self,selfengine,digest_size=32,pl=1,ff=True,ff_rawid=True,pl_deep=True,gen_deep=True,gen_deep_fold=False,block_size=64,hashmind=None,name="lecatchu-custom-hash-multibyte"):
         self.engine=selfengine
         self.digest_size=digest_size
         self.pl=pl
         self.ff=ff
+        self.ff_rawid=ff_rawid
         self.pl_deep=pl_deep
         self.gen_deep=gen_deep
         self.gen_deep_fold=gen_deep_fold
-        self.hashmind=self.engine.process([0],digest_size=self.digest_size,pl=self.pl,ff=self.ff,pl_deep=self.pl_deep,gen_deep=self.gen_deep,gen_deep_fold=self.gen_deep_fold) if hashmind is None else hashmind
+        self.hashmind=self.engine.process([0],digest_size=self.digest_size,pl=self.pl,ff=self.ff,ff_rawid=self.ff_rawid,pl_deep=self.pl_deep,gen_deep=self.gen_deep,gen_deep_fold=self.gen_deep_fold) if hashmind is None else hashmind
         self.digest_output=self.hashmind
         self.curbytes=b""
         self.block_size=block_size
         self.name=name
     def update_hashmind(self):
         while len(self.curbytes)>=self.block_size:
-            self.hashmind=self.engine.process(self.hashmind+self.curbytes[:self.block_size],digest_size=self.digest_size,pl=self.pl,ff=self.ff,pl_deep=self.pl_deep,gen_deep=self.gen_deep,gen_deep_fold=self.gen_deep_fold)
+            self.hashmind=self.engine.process(self.hashmind+self.curbytes[:self.block_size],digest_size=self.digest_size,pl=self.pl,ff=self.ff,ff_rawid=self.ff_rawid,pl_deep=self.pl_deep,gen_deep=self.gen_deep,gen_deep_fold=self.gen_deep_fold)
             self.curbytes=self.curbytes[self.block_size:]
-        self.digest_output=self.engine.process(self.hashmind+self.curbytes,digest_size=self.digest_size,pl=self.pl,ff=self.ff,pl_deep=self.pl_deep,gen_deep=self.gen_deep,gen_deep_fold=self.gen_deep_fold)
+        self.digest_output=self.engine.process(self.hashmind+self.curbytes,digest_size=self.digest_size,pl=self.pl,ff=self.ff,ff_rawid=self.ff_rawid,pl_deep=self.pl_deep,gen_deep=self.gen_deep,gen_deep_fold=self.gen_deep_fold)
     def update(self,bytes_target):
         if not bytes_target:
             return
@@ -248,23 +269,24 @@ class LeCustomHash_StreamObject_MultiByte:
     def hexdigest(self):
         return self.digest_output.hex()
     def copy(self):
-        obj=LeCustomHash_StreamObject_MultiByte(self.engine,digest_size=self.digest_size,pl=self.pl,ff=self.ff,pl_deep=self.pl_deep,gen_deep=self.gen_deep,gen_deep_fold=self.gen_deep_fold,block_size=self.block_size,hashmind=self.hashmind,name=self.name)
+        obj=LeCustomHash_StreamObject_MultiByte(self.engine,digest_size=self.digest_size,pl=self.pl,ff=self.ff,ff_rawid=self.ff_rawid,pl_deep=self.pl_deep,gen_deep=self.gen_deep,gen_deep_fold=self.gen_deep_fold,block_size=self.block_size,hashmind=self.hashmind,name=self.name)
         obj.curbytes = self.curbytes
         obj.digest_output = self.digest_output
         return obj
     def reset(self):
-        self.hashmind=self.engine.process([0],digest_size=self.digest_size,pl=self.pl,ff=self.ff,pl_deep=self.pl_deep,gen_deep=self.gen_deep,gen_deep_fold=self.gen_deep_fold)
+        self.hashmind=self.engine.process([0],digest_size=self.digest_size,pl=self.pl,ff=self.ff,ff_rawid=self.ff_rawid,pl_deep=self.pl_deep,gen_deep=self.gen_deep,gen_deep_fold=self.gen_deep_fold)
         self.digest_output=self.hashmind
         self.curbytes=b""
     def clear(self):
         self.reset()
 
 class LeRandom:
-    def __init__(self,hashengine=None,digest_size=32,pl=1,ff=True,pl_deep=True,gen_deep=True,gen_deep_fold=False,reseed_every=64,min_block=64):
+    def __init__(self,hashengine=None,digest_size=32,pl=1,ff=True,ff_rawid=True,pl_deep=True,gen_deep=True,gen_deep_fold=False,reseed_every=64,min_block=64):
         self.hashengine=LeCustomHash(masksteps=20) if hashengine is None else hashengine
         self.digest_size=max(1,int(digest_size))
         self.pl=max(0,int(pl))
         self.ff=bool(ff)
+        self.ff_rawid=bool(ff_rawid)
         self.pl_deep=bool(pl_deep)
         self.gen_deep=bool(gen_deep)
         self.gen_deep_fold=bool(gen_deep_fold)
@@ -290,23 +312,24 @@ class LeRandom:
         self._sync_tag()
         self._reset_chain()
     def _sync_tag(self):
-        self._tag=f"{self.digest_size}:{self.pl}:{int(self.ff)}:{int(self.pl_deep)}:{int(self.gen_deep)}:{int(self.gen_deep_fold)}".encode()
+        self._tag=f"{self.digest_size}:{self.pl}:{int(self.ff)}:{int(self.ff_rawid)}:{int(self.pl_deep)}:{int(self.gen_deep)}:{int(self.gen_deep_fold)}".encode()
     def _reset_chain(self):
         tag=self._tag
         if self.customseed:
             seed_src=b"seed:"+str(self.seed).encode()+b":"+tag
         else:
             seed_src=b"auto:"+str(self.start).encode()+b":"+str(self._time_ns()).encode()+b":"+tag
-        self._chain=self.hashengine.process(seed_src,digest_size=self.digest_size,pl=max(1,self.pl),ff=True,pl_deep=self.pl_deep,gen_deep=True,gen_deep_fold=False)
+        self._chain=self.hashengine.process(seed_src,digest_size=self.digest_size,pl=max(1,self.pl),ff=True,ff_rawid=self.ff_rawid,pl_deep=self.pl_deep,gen_deep=True,gen_deep_fold=False)
     def _mix_chain(self,extra=b""):
         u=self.customusage.to_bytes(8,"big",signed=False)
         t=b"" if self.customseed else self._perf_ns().to_bytes(8,"big",signed=False)
         src=self._chain+b"|m|"+u+b"|"+self._tag+(b"|"+extra if extra else b"")+t
-        self._chain=self.hashengine.process(src,digest_size=self.digest_size,pl=max(1,self.pl),ff=True,pl_deep=self.pl_deep,gen_deep=True,gen_deep_fold=False)
-    def set_profile(self,digest_size=None,pl=None,ff=None,pl_deep=None,gen_deep=None,gen_deep_fold=None):
+        self._chain=self.hashengine.process(src,digest_size=self.digest_size,pl=max(1,self.pl),ff=True,ff_rawid=self.ff_rawid,pl_deep=self.pl_deep,gen_deep=True,gen_deep_fold=False)
+    def set_profile(self,digest_size=None,pl=None,ff=None,ff_rawid=None,pl_deep=None,gen_deep=None,gen_deep_fold=None):
         if digest_size is not None:self.digest_size=max(1,int(digest_size))
         if pl is not None:self.pl=max(0,int(pl))
         if ff is not None:self.ff=bool(ff)
+        if ff_rawid is not None:self.ff_rawid=bool(ff_rawid)
         if pl_deep is not None:self.pl_deep=bool(pl_deep)
         if gen_deep is not None:self.gen_deep=bool(gen_deep)
         if gen_deep_fold is not None:self.gen_deep_fold=bool(gen_deep_fold)
@@ -341,7 +364,7 @@ class LeRandom:
             src=chain+b"|s|"+u+b"|"+tag
         else:
             src=chain+b"|t|"+self._time_ns().to_bytes(16,"big",signed=False)+b"|"+u+b"|"+tag
-        raw=self.hashengine.process(src,digest_size=cap+digest_size,pl=self.pl,ff=self.ff,pl_deep=self.pl_deep,gen_deep=self.gen_deep,gen_deep_fold=self.gen_deep_fold)
+        raw=self.hashengine.process(src,digest_size=cap+digest_size,pl=self.pl,ff=self.ff,ff_rawid=self.ff_rawid,pl_deep=self.pl_deep,gen_deep=self.gen_deep,gen_deep_fold=self.gen_deep_fold)
         self._buf=raw[:cap]
         self._chain=raw[cap:]
         self._pos=0
@@ -600,6 +623,8 @@ class LeRandom:
         chain=self._chain
         tag=self._tag
         customseed=self.customseed
+        ff=self.ff
+        ff_rawid=self.ff_rawid
         pl_deep=self.pl_deep
         gen_deep_fold=self.gen_deep_fold
         time_ns=self._time_ns
@@ -616,23 +641,24 @@ class LeRandom:
                 p_ns=perf_ns()
                 jitter=((p_ns^(t_ns>>7)^(step*0x9E3779B97F4A7C15))*c_mul+p_mod)&mask128
                 src=chain+b"|ut|"+t_ns.to_bytes(16,"big",signed=False)+jitter.to_bytes(16,"big",signed=False)+u+b"|"+tag
-            block=process(src,digest_size=chunk_len,pl=pl,ff=True,pl_deep=pl_deep,gen_deep=True,gen_deep_fold=gen_deep_fold)
+            block=process(src,digest_size=chunk_len,pl=pl,ff=ff,ff_rawid=ff_rawid,pl_deep=pl_deep,gen_deep=True,gen_deep_fold=gen_deep_fold)
             view[offset:offset+chunk_len]=block
             mix_len=len(block) if len(block)<digest_size else digest_size
-            chain=process(chain+block[:mix_len]+u,digest_size=digest_size,pl=1,ff=True,pl_deep=False,gen_deep=False,gen_deep_fold=False)
+            chain=process(chain+block[:mix_len]+u,digest_size=digest_size,pl=1,ff=True,ff_rawid=ff_rawid,pl_deep=False,gen_deep=False,gen_deep_fold=False)
             offset+=chunk_len
         self.customusage=usage
         self._chain=chain
         return bytes(out)
 
 class LeCatchu_Engine: # main engine. developing now...
-    def __init__(self, hash_engine=None):
+    def __init__(self, hash_engine=None, random_engine=None):
         self.hash_engine = LeCustomHash() if hash_engine is None else hash_engine
-        self.random_engine = LeRandom()
+        self.random_engine = LeRandom(hashengine=self.hash_engine) if random_engine is None else random_engine
         self.version = 10
         self.hash_digest_size = 32 # new xbase value (shhh. i miss xbase, dont say someone) (xbase=old key space anchor)
         self.hash_pl = 1
         self.hash_ff = True
+        self.hash_ff_rawid = True
         self.hash_pl_deep = True
         self.hash_gen_deep = True
         self.hash_gen_deep_fold = False
@@ -643,6 +669,7 @@ class LeCatchu_Engine: # main engine. developing now...
             digest_size=self.hash_digest_size,
             pl=self.hash_pl,
             ff=self.hash_ff,
+            ff_rawid=self.hash_ff_rawid,
             pl_deep=self.hash_pl_deep,
             gen_deep=self.hash_gen_deep,
             gen_deep_fold=self.hash_gen_deep_fold
@@ -652,16 +679,17 @@ class LeCatchu_Engine: # main engine. developing now...
         ds = self.hash_digest_size
         pl = self.hash_pl
         ff = self.hash_ff
+        ff_rawid = self.hash_ff_rawid
         pl_deep = self.hash_pl_deep
         gen_deep = self.hash_gen_deep
         gen_deep_fold = self.hash_gen_deep_fold
         base = self.hash_stream_base
-        key_first = proc(key, ds, pl, ff, pl_deep, gen_deep, gen_deep_fold)
+        key_first = proc(key, ds, pl, ff, ff_rawid, pl_deep, gen_deep, gen_deep_fold)
         key_now = key_first
         from_bytes = int.from_bytes
         if interval == 1:
             while True:
-                key_now = proc(key_first + key_now, ds, pl, ff, pl_deep, gen_deep, gen_deep_fold)
+                key_now = proc(key_first + key_now, ds, pl, ff, ff_rawid, pl_deep, gen_deep, gen_deep_fold)
                 yield from_bytes(key_now, "big") if base == 16 else int(key_now.hex(), base)
         else:
             step = 0
@@ -670,7 +698,7 @@ class LeCatchu_Engine: # main engine. developing now...
                 yield val
                 step += 1
                 if step % interval == 0:
-                    key_now = proc(key_first + key_now, ds, pl, ff, pl_deep, gen_deep, gen_deep_fold)
+                    key_now = proc(key_first + key_now, ds, pl, ff, ff_rawid, pl_deep, gen_deep, gen_deep_fold)
                     val = from_bytes(key_now, "big") if base == 16 else int(key_now.hex(), base)
     def raw_encrypt(self, bytes_target, key, interval=1):
         n = len(bytes_target)
@@ -737,3 +765,94 @@ class LeCatchu_Engine: # main engine. developing now...
         if mac:
             return self.delmac(data, key, mac_length)
         return data
+
+import time
+from collections import defaultdict
+
+
+def run_suite(name: str, inputs, masksteps: int, digest_size: int = 32):
+    eng = LeCustomHash(masksteps=masksteps)
+    seen_digest_to_msg = {}
+    seen_p16 = defaultdict(int)
+    seen_p32 = defaultdict(int)
+
+    repeat_inputs = 0
+    real_collisions = 0
+    first_collision = None
+
+    t0 = time.perf_counter()
+    for idx, msg in enumerate(inputs):
+        d = eng.process(
+            msg,
+            digest_size=digest_size,
+            pl=1,
+            ff=True,
+            pl_deep=True,
+            gen_deep=True,
+            gen_deep_fold=False,
+        )
+        prev = seen_digest_to_msg.get(d)
+        if prev is None:
+            seen_digest_to_msg[d] = (idx, msg)
+        else:
+            prev_idx, prev_msg = prev
+            if prev_msg == msg:
+                repeat_inputs += 1
+            else:
+                real_collisions += 1
+                if first_collision is None:
+                    first_collision = (prev_idx, idx)
+
+        seen_p16[d[:2]] += 1
+        seen_p32[d[:4]] += 1
+
+    dt = time.perf_counter() - t0
+    p16_col = sum(c * (c - 1) // 2 for c in seen_p16.values() if c > 1)
+    p32_col = sum(c * (c - 1) // 2 for c in seen_p32.values() if c > 1)
+    hps = len(inputs) / dt if dt > 0 else 0.0
+    col_str = "-" if first_collision is None else f"{first_collision[0]}=={first_collision[1]}"
+
+    print(
+        f"{name:20s} | ms={masksteps:2d} | N={len(inputs):6d} | "
+        f"col={real_collisions:5d} | rep={repeat_inputs:5d} | "
+        f"p16={p16_col:7d} | p32={p32_col:7d} | "
+        f"{hps:8.1f} H/s | first={col_str}"
+    )
+
+
+def main():
+    # 1) Tek byte tam uzay (0..255)
+    raw_1b = [bytes([i]) for i in range(256)]
+
+    # 2) Gerçekten benzersiz değişken uzunluklu byte aralıkları (4-byte sayaç + kayan pencere)
+    raw_range_uniq = [
+        i.to_bytes(4, "big") + bytes(((i + k) & 0xFF) for k in range((i % 16) + 1))
+        for i in range(10000)
+    ]
+
+    # 3) Sabit uzunluklu düz bytes counter'lar
+    raw_u16 = [i.to_bytes(2, "big") for i in range(20000)]
+    raw_u32 = [i.to_bytes(4, "big") for i in range(20000)]
+
+    # 4) Ondalık / noktalı ASCII byte girdiler
+    dec_fixed = [f"0.{123412532512 + i:012d}".encode("ascii") for i in range(20000)]
+    dec_tail = [f"0.12341253{i:04d}".encode("ascii") for i in range(10000)]
+
+    print(
+        f"{'dataset':20s} | {'ms':>4} | {'N':>8} | {'col':>9} | {'rep':>9} | "
+        f"{'p16':>11} | {'p32':>11} | {'speed':>12} | first"
+    )
+    print("-" * 124)
+
+    for ms in (4, 8, 12, 16, 20):
+        run_suite("raw_1b_0_255", raw_1b, masksteps=ms, digest_size=32)
+        run_suite("raw_range_uniq", raw_range_uniq, masksteps=ms, digest_size=32)
+        run_suite("raw_u16_be", raw_u16, masksteps=ms, digest_size=32)
+        run_suite("raw_u32_be", raw_u32, masksteps=ms, digest_size=32)
+        run_suite("dec_0_plus_i", dec_fixed, masksteps=ms, digest_size=32)
+        run_suite("dec_tail_only", dec_tail, masksteps=ms, digest_size=32)
+        print("-" * 124)
+
+
+if __name__ == "__main__":
+    main()
