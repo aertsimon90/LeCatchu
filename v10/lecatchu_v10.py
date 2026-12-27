@@ -118,8 +118,7 @@ class LeCustomHash:
         self.version = 10
     @staticmethod
     def rev_digits(x: int) -> int:
-        s = str(x)
-        return int(s[0] + s[:0:-1]) if x < 0 else int(s[::-1])
+        return int(("1" + str(x))[::-1])
     def intpr_onebyte(self, i):  # integer algo for one byte (not a hash)
         if 0 <= i < 256:
             return self._table[i]
@@ -129,7 +128,7 @@ class LeCustomHash:
         i2 = self.rev_digits(x) # data diffusion (not a security, just for balance)
         p = self.p
         c = self.c
-        return self.mixstate(((p + i2) * (i2 + 1) * c + i2 + i) % self.intr, i)
+        return self.mixstate(((p + i2) * (i2 + 1) * c + i2) % self.intr, i)
     def intpr_mulbyte(self, il): # basic integer algo for multi byte (not a hash)
         c2 = len(il)
         for i in il:
