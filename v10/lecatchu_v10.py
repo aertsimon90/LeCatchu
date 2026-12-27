@@ -8,33 +8,23 @@
 # NOTE / PORTING GUIDE (LeCatchu v10 - LehnCATH5):
 # - Arbitrary-width / overflow-safe BigInt: 1024-digit decimal (~3399-bit) states exceed u256/u512 and
 #   push against fixed u4096 [4096-bit] limb arrays; fixed-width backends exist up to u1024/u2048/u3072/u4096
-#   (e.g. Rust crypto-bigint Uint<LIMBS> / BoxedUint), but for exact parity with arbitrary masksteps
-#   use dynamic limb arrays (base 2^64/2^32, no fixed LC_BIG_BITS macro) or GMP/OpenSSL BIGNUM;
+#   (e.g. Rust crypto-bigint Uint<LIMBS> / BoxedUint), but for exact parity with
+#   arbitrary masksteps use dynamic limb arrays (base 2^64/2^32) or GMP/OpenSSL BIGNUM;
 #   treat fixed mod-2^N ports as a distinct profile, not parity.
-# - Toolchain intrinsics & exact parity: Use __uint128_t carry chains on GCC/Clang, Rust u128/widening ops,
-#   and MSVC _umul128 / _addcarry_u64 on Windows x64; keep decimal str(x)[::-1] folding for exact
-#   step parity (init/table/absorb/pl/gen/final) and only replace with byte/word bswap or bitrev as a
-#   documented non-parity profile. In init, always derive add = mul and fold_add = fold_mul (including
-#   3*c + 1) and fill table[] with isolated scratch so table/state drift cannot desync digests.
-# - Speed, memory & API safety: Hoist constants (p, intr, c, s1/s2/s3, mul/add), reuse lc_scratch_t
-#   buffers instead of per-op struct copies, and avoid unthrottled interval=1 loops on large payloads.
-#   Match decrypt_full() signatures to encrypt_full() (no salt/la_maxlength kwargs on decrypt_full),
-#   guard ProcessPoolExecutor entrypoints on Windows spawn, treat raw_encrypt KPA keystream leakage as
-#   expected for unauthenticated stream mode, and release the GIL only when no CPython API/PyObject
-#   access or unsynchronized shared mutable state exists.
+# - Toolchain intrinsics: Use __uint128_t carry chains on GCC/Clang, Rust u128/widening ops, and MSVC
+#   _umul128 / _addcarry_u64 on Windows x64; replace decimal string reversal with byte/word bswap
+#   or bitrev only as a documented port rule (output will not match str(x)[::-1]).
+# - Speed & safety: Inline mul/add, hoist constants (p, c, shifts), reuse scratch buffers to avoid
+#   per-call heap allocations, and release the GIL only when no CPython API/PyObject access or
+#   unsynchronized shared mutable state exists.
 
 # NOTE / PERSPECTIVE (LeCatchu v10 - LehnCATH5):
 # Designed not merely as a rigid cryptographic standard, but as a customizable, evolvable cryptography
 # and mixing engine—built from zero dependencies as an artistic craft with mathematical intent.
-# Its architecture separates tunable mixing parameters (masksteps/intr, p, c, s1..s3, pl/ff/pl_deep/gen_deep),
-# stateful stream/block hash objects, seeded/unseeded LeRandom distributions, and layered envelope
-# primitives (salt, IV/nonce, length-anchor padding, MAC) inside a single self-contained engine.
 # Do not mistake being non-standard for being inherently insecure; standards reflect historical consensus
 # and institutional adoption, whereas novel architectures earn evaluation on their own mechanics, telemetry,
-# and resistance to analysis. Read the system first, understand its parameters and trade-offs—such as
-# raw_encrypt stream malleability, unauthenticated keystream reuse without per-message nonces, and
-# asymmetric encrypt_full/decrypt_full envelope options—and avoid knee-jerk judgment before testing it on
-# its own terms.
+# and resistance to analysis. Read the system first, understand its parameters and trade-offs, and avoid
+# knee-jerk judgment before testing it on its own terms.
 
 # NOTE / SECURITY & TELEMETRY PROOF (LeCatchu v10 - LehnCATH5):
 # Verified across 400-trial SAC/collision sweeps, 2000-sample birthday scans, 128 KB LeRandom soak, extended audit runs,
@@ -139,11 +129,12 @@ class LeCustomHash:
         i2 = self.rev_digits(x) # data diffusion (not a security, just for balance)
         p = self.p
         c = self.c
-        return ((p + i2) * (i2 + 1) * c + i2 + i) % self.intr
+        return self.mixstate(((p + i2) * (i2 + 1) * c + i2 + i) % self.intr, i)
     def intpr_mulbyte(self, il): # basic integer algo for multi byte (not a hash)
         c2 = len(il)
         for i in il:
             c2 = (c2 * 31 + (self.p + i) * (i + 1) * self.c + i) % self.intr
+            c2 = self.mixstate(c2, i)
         return c2
     def intpr_mulbyte_fold(self, il): # integer algo for multi byte (not a hash but must be a hash with looping usage) (created by human btw)
         x = self.intpr_mulbyte(il)
@@ -730,7 +721,7 @@ class LeCatchu_Engine: # main engine. developing now...
     def decrypt(self, data, key, interval=1, saltlength=8):
         salt = data[:saltlength]
         return self.raw_decrypt(data[saltlength:], key+salt, interval=interval)
-    def encrypt_full(self, data, key, interval=1, salt=None, saltlength=6, iv=True, ivlength=16, ivinterval=1, la=True, la_maxlength=16, mac=True, mac_length=8):
+    def encrypt_full(self, data, key, interval=1, salt=None, saltlength=6, iv=False, ivlength=16, ivinterval=1, la=False, la_maxlength=16, mac=True, mac_length=8):
         if mac:
             data = self.addmac(data, key, mac_length)
         if la:
@@ -738,7 +729,7 @@ class LeCatchu_Engine: # main engine. developing now...
         if iv:
             data = self.addiv(data, ivlength, ivinterval)
         return self.encrypt(data, key, interval, salt, saltlength)
-    def decrypt_full(self, data, key, interval=1, saltlength=6, iv=True, ivlength=16, ivinterval=1, la=True, mac=True, mac_length=8):
+    def decrypt_full(self, data, key, interval=1, saltlength=6, iv=False, ivlength=16, ivinterval=1, la=False, mac=True, mac_length=8):
         data = self.decrypt(data, key, interval, saltlength)
         if iv:
             data = self.deliv(data, ivlength, ivinterval)
