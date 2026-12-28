@@ -73,38 +73,54 @@ class LeCustomHash:
     algorithm—bit width, folding depth, and diffusion—but they don't decide
     everything. The real variable that changes everything is the user :)
     """
-    def __init__(self, masksteps=71, p=26874162980237961996882280910979, c=6364136223846793007):
+    def __init__(self, masksteps=71, p=26874162980237961996882280910979):
         self.masksteps = masksteps
         self.p = p # hash algo key (not a prime)
         self.intr = pow(10, masksteps) # integer steps count. (for hash security and speed) (high=security,low=fast)
         while self.p < self.intr:
             self.p = (self.p * self.p) | 1 # odd
         self.p = self.p % self.intr
-        self.c = c
         bits = self.intr.bit_length()
         self.s1 = max(1, bits // 4)
         self.s2 = max(1, bits // 2)
         self.s3 = max(1, (bits * 3) // 4)
         self._mod = self.intr
+        sbox = list(range(10))
+        seed = self.p
+        for i in range(9, 0, -1):
+            seed = ((seed * 6364136223846793005) + 1442695040888963407) & ((1 << 64) - 1)
+            j = seed % (i + 1)
+            sbox[i], sbox[j] = sbox[j], sbox[i]
+        self.int_sbox = {}
+        for i,h in enumerate(sbox):
+            self.int_sbox[str(i)] = str(h)
         self.version = 10
-    def change_init(self, masksteps=71, p=26874162980237961996882280910979, c=6364136223846793007):
+    def change_init(self, masksteps=71, p=26874162980237961996882280910979):
         self.masksteps = masksteps
         self.p = p # hash algo key (not a prime)
         self.intr = pow(10, masksteps) # integer steps count. (for hash security and speed) (high=security,low=fast)
         while self.p < self.intr:
             self.p = (self.p * self.p) | 1 # odd
         self.p = self.p % self.intr
-        self.c = c
         bits = self.intr.bit_length()
         self.s1 = max(1, bits // 4)
         self.s2 = max(1, bits // 2)
         self.s3 = max(1, (bits * 3) // 4)
         self._mod = self.intr
+        sbox = list(range(10))
+        seed = self.p
+        for i in range(9, 0, -1):
+            seed = ((seed * 6364136223846793005) + 1442695040888963407) & ((1 << 64) - 1)
+            j = seed % (i + 1)
+            sbox[i], sbox[j] = sbox[j], sbox[i]
+        self.int_sbox = {}
+        for i,h in enumerate(sbox):
+            self.int_sbox[str(i)] = str(h)
         self.version = 10
     @staticmethod
     def rev_digits(x: int) -> int:
-        return int(("1" + str(x))[::-1])
-    def intpr_onebyte(self, i):  # integer algo for one byte (not a hash)
+        return int((str(x))[::-1])
+    def intpr_onebyte(self, i): # integer algo for one byte (not a hash)
         return (i*self.p*3)%self._mod
         """if 0 <= i < 256:
             return self._table[i]
@@ -141,12 +157,8 @@ class LeCustomHash:
             c2=((c2*257)+h)%intr
         return c2
     def mixstate(self, state, salt=0):
-        intr = self.intr
-        p = self.p
-        p3 = p * 3
-        s = (state + salt) % intr
-        s = ((s + (s >> self.s1)) * p3 + salt) % intr
-        return ((s + (s >> self.s2)) * p3 + (salt ^ p)) % intr
+        isb=self.int_sbox
+        return (int("".join([isb[ch] for ch in str(state)]))*(salt+1)*(state+1))%self.intr
     def process(self,bytes_target,digest_size=32,pl=1,ff=True,ff_rawid=True,pl_deep=True,gen_deep=True,gen_deep_fold=False): # bytes to bytes hashing
         """
         pl=process loop(extra hardened key)
@@ -165,10 +177,10 @@ class LeCustomHash:
         if pl_deep:
             for i in range(pl):
                 value=self.intpr_onebyte_fold(value+i+digest_size+pl)
-                value=self.mixstate(value,i*self.c+digest_size+pl)
+                value=self.mixstate(value,i*self.p*3+digest_size+pl)
         else:
             for i in range(pl):
-                value=self.mixstate(value,i*self.c+digest_size+pl)
+                value=self.mixstate(value,i*self.p*3+digest_size+pl)
         out=bytearray(digest_size)
         if gen_deep:
             if gen_deep_fold:
@@ -750,133 +762,17 @@ class LeCatchu_Engine: # main engine. developing now...
         if mac:
             return self.delmac(data, key, mac_length)
         return data
-import cProfile
-import io
-import pstats
-import sys
+q=LeCustomHash()
+print(q.int_sbox)
 import time
-from typing import Any, Tuple
-
-
-def _load_classes() -> Tuple[Any, Any, Any]:
-    g = globals()
-    if all(k in g for k in ("LeCustomHash", "LeRandom", "LeCatchu_Engine")):
-        return g["LeCustomHash"], g["LeRandom"], g["LeCatchu_Engine"]
-    for name in ("lecatchu_v10", "le", "engine"):
-        try:
-            mod = __import__(name)
-            if hasattr(mod, "LeCustomHash") and hasattr(mod, "LeRandom"):
-                return mod.LeCustomHash, mod.LeRandom, getattr(mod, "LeCatchu_Engine", None)
-        except ImportError:
-            continue
-    raise RuntimeError("LeCustomHash/LeRandom bulunamadı.")
-
-
-def profile_breakdown(
-    masksteps: int = 71,
-    rng_masksteps: int = 25,
-    hash_iters: int = 400,
-    rng_bytes: int = 32768,
-    engine_iters: int = 25,
-) -> None:
-    hash_cls, rng_cls, engine_cls = _load_classes()
-
-    t_init0 = time.perf_counter()
-    h_eng = hash_cls(masksteps=masksteps)
-    init_ms = (time.perf_counter() - t_init0) * 1000.0
-
-    rng_eng = hash_cls(masksteps=rng_masksteps)
-    rng = rng_cls(hashengine=rng_eng)
-    rng.setseed(20261222)
-
-    inputs = [f"payload-{i:06d}-".encode() + bytes([i & 0xFF]) for i in range(hash_iters)]
-
-    # 1) cProfile: Hash process
-    pr_h = cProfile.Profile()
-    t0 = time.perf_counter()
-    pr_h.enable()
-    for m in inputs:
-        h_eng.process(m, digest_size=32)
-    pr_h.disable()
-    dt_h = time.perf_counter() - t0
-
-    # 2) cProfile: LeRandom randbytes + urandom
-    pr_r = cProfile.Profile()
-    t1 = time.perf_counter()
-    pr_r.enable()
-    _ = rng.randbytes(rng_bytes)
-    _ = rng.urandom(rng_bytes // 2)
-    pr_r.disable()
-    dt_r = time.perf_counter() - t1
-
-    # 3) cProfile: LeCatchu_Engine encrypt_full / decrypt_full
-    dt_e = 0.0
-    pr_e = None
-    if engine_cls is not None:
-        eng = engine_cls(hash_engine=h_eng, random_engine=rng)
-        msg = b"benchmark-message-payload-128-bytes-" * 4
-        key = b"secret-key-2026"
-        pr_e = cProfile.Profile()
-        t2 = time.perf_counter()
-        pr_e.enable()
-        for _ in range(engine_iters):
-            ct = eng.encrypt_full(msg, key, iv=True, la=True, mac=True, mac_length=8)
-            pt = eng.decrypt_full(ct, key, iv=True, la=True, mac=True, mac_length=8)
-            assert pt == msg
-        pr_e.disable()
-        dt_e = time.perf_counter() - t2
-
-    # 4) Mikro-parça zamanlama (process içi fazlar)
-    sample = b"sample-block-for-phase-timing-0123456789abcdef"
-    n_micro = 300
-
-    def bench(fn, n=n_micro):
-        s = time.perf_counter()
-        for _ in range(n):
-            fn()
-        return (time.perf_counter() - s) * 1000.0
-
-    t_mulbyte = bench(lambda: h_eng.intpr_mulbyte(sample))
-    t_fold_mul = bench(lambda: h_eng.intpr_mulbyte_fold(sample))
-    t_rawid = bench(lambda: h_eng.intpr_mul_rawid(sample))
-    t_onebyte_fold = bench(lambda: h_eng.intpr_onebyte_fold(123456789))
-    t_mix = bench(lambda: h_eng.mixstate(123456789, 7))
-    t_rev = bench(lambda: h_eng.rev_digits(12345678901234567890))
-    t_onebyte_32 = bench(lambda: [h_eng.intpr_onebyte(i) for i in range(32)])
-
-    print(f"=== LeCatchu v10 Profil (hash ms={masksteps}, rng ms={rng_masksteps}) ===")
-    print(f"__init__ (hash) : {init_ms:.2f} ms")
-    print(f"process x{hash_iters}   : {dt_h*1000:.2f} ms ({hash_iters/max(dt_h,1e-9):.1f} H/s)")
-    print(f"RNG ({rng_bytes}B + half urandom): {dt_r*1000:.2f} ms")
-    if pr_e is not None:
-        print(f"Engine enc/dec x{engine_iters}: {dt_e*1000:.2f} ms")
-
-    print("\n--- Faz Bazlı Mikro Süre (300 çağrı toplam ms) ---")
-    phases = [
-        ("intpr_mulbyte", t_mulbyte),
-        ("intpr_mulbyte_fold", t_fold_mul),
-        ("intpr_mul_rawid", t_rawid),
-        ("intpr_onebyte_fold", t_onebyte_fold),
-        ("mixstate", t_mix),
-        ("rev_digits", t_rev),
-        ("intpr_onebyte x32", t_onebyte_32),
-    ]
-    total_phases = sum(v for _, v in phases)
-    for name, ms_val in sorted(phases, key=lambda x: -x[1]):
-        pct = (ms_val / max(total_phases, 1e-9)) * 100.0
-        print(f"  {name:<22} {ms_val:8.2f} ms  ({pct:5.1f}%)")
-
-    for label, pr in [("HASH process", pr_h), ("RNG randbytes/urandom", pr_r), ("ENGINE enc/dec", pr_e)]:
-        if pr is None:
-            continue
-        print(f"\n--- Top 12 Fonksiyon ({label}, tottime) ---")
-        sio = io.StringIO()
-        ps = pstats.Stats(pr, stream=sio).sort_stats("tottime")
-        ps.print_stats(12)
-        print(sio.getvalue())
-
-
-if __name__ == "__main__":
-    if hasattr(sys, "set_int_max_str_digits"):
-        sys.set_int_max_str_digits((2**31) - 1)
-    profile_breakdown()
+seen = set()
+for h in range(256):
+    for h2 in range(256):
+        t=time.time()
+        hh=q.process(bytes([h,h2]))
+        ts=time.time()-t
+        if h2%64==0:
+            print(bytes([h,h2]), ts*1000)
+        if h in seen:
+            print(hh)
+        seen.add(hh)
