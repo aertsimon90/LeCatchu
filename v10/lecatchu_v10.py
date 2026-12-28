@@ -94,6 +94,7 @@ class LeCustomHash:
         self.int_sbox = {}
         for i,h in enumerate(sbox):
             self.int_sbox[str(i)] = str(h)
+        self._sbox_tran = str.maketrans(self.int_sbox)
         self.version = 10
     def change_init(self, masksteps=71, p=26874162980237961996882280910979):
         self.masksteps = masksteps
@@ -116,6 +117,7 @@ class LeCustomHash:
         self.int_sbox = {}
         for i,h in enumerate(sbox):
             self.int_sbox[str(i)] = str(h)
+        self._sbox_tran = str.maketrans(self.int_sbox)
         self.version = 10
     @staticmethod
     def rev_digits(x: int) -> int:
@@ -157,8 +159,14 @@ class LeCustomHash:
             c2=((c2*257)+h)%intr
         return c2
     def mixstate(self, state, salt=0):
-        isb=self.int_sbox
-        return (int("".join([isb[ch] for ch in str(state)]))*(salt+1)*(state+1))%self.intr
+        if state == 0:
+            return 0
+        intr = self.intr
+        tran = self._sbox_tran
+        s1 = (salt + 1) % intr
+        s2 = (state + 1) % intr
+        mapped = int(str(state).translate(tran)) % intr
+        return (mapped * s1 % intr) * s2 % intr
     def process(self,bytes_target,digest_size=32,pl=1,ff=True,ff_rawid=True,pl_deep=True,gen_deep=True,gen_deep_fold=False): # bytes to bytes hashing
         """
         pl=process loop(extra hardened key)
