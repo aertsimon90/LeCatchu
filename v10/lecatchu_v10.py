@@ -59,7 +59,7 @@
 #   cryptanalysis history remain outside automated testing, so this is not a formal IND-CCA2/collision proof or a
 #   drop-in replacement for NIST/IETF primitives.
 
-import sys, time, math, os
+import sys, time, os, random
 from functools import lru_cache
 
 sys.set_int_max_str_digits((2**31)-1)
@@ -123,40 +123,32 @@ class LeCustomHash:
     def rev_digits(x: int) -> int:
         return int((str(x))[::-1])
     def intpr_onebyte(self, i): # integer algo for one byte (not a hash)
-        return (i*self.p*3)%self._mod
-        """if 0 <= i < 256:
-            return self._table[i]
-        return (i * self._mul + self._add) % self._mod"""
+        return (i*self.p)%self._mod
     def intpr_onebyte_fold(self, i): # integer algo for one byte (not a hash but must be a hash with looping usage)
-        i2=self.rev_digits(i*self.p*3)
-        return self.mixstate((i2*self.p*3)%self.intr, i)
-        """x = i * self._fold_mul + self._fold_add
-        i2 = self.rev_digits(x) # data diffusion (not a security, just for balance)
-        p = self.p
-        c = self.c
-        return self.mixstate(((p + i2) * (i2 + 1) * c + i2) % self.intr, i)"""
+        i2=self.rev_digits(i*self.p)
+        return self.mixstate((i2*self.p)%self.intr, i)
     def intpr_mulbyte(self, il): # basic integer algo for multi byte (not a hash)
-        c2 = len(il)
+        intr = self.intr
+        p = self.p
+        c2 = (len(il)*p)%intr
         for i in il:
-            c2 = (c2+(i*self.p))*3 % self.intr
+            c2 = (c2+(i*p)) % intr
         return self.mixstate(c2, sum(il))
-        """c2 = len(il)
+    """def intpr_mulbyte(self, il): # basic integer algo for multi byte (not a hash)
+        intr = self.intr
+        c2 = (len(il)*self.p)%intr
         for i in il:
-            c2 = (c2 * 31 + (self.p + i) * (i + 1) * self.c + i) % self.intr
-            c2 = self.mixstate(c2, i)
-        return c2"""
+            c2 = (c2+((i+1)*self.p)) % self.intr
+        return self.mixstate(c2, sum(il))"""
     def intpr_mulbyte_fold(self, il): # integer algo for multi byte (not a hash but must be a hash with looping usage) (created by human btw)
         x = self.intpr_mulbyte(il)
         i2 = self.rev_digits(x) # data diffusion (not a security, just for balance)
-        return (i2*self.p*3) % self.intr
-        """x = self.intpr_mulbyte(il)
-        i2 = self.rev_digits(x) # data diffusion (not a security, just for balance)
-        return ((self.p + i2) * (i2 + 1) * self.c + i2) % self.intr"""
+        return (i2*self.p) % self.intr
     def intpr_mul_rawid(self, il):  # integer algo for extract hash identity of integer list (for decrease collision) (input must be 0-256)
-        c2=len(il)
         intr=self.intr
+        c2=(len(il)*self.p)%intr
         for h in il:
-            c2=((c2*257)+h)%intr
+            c2=((c2*3)+h)%intr
         return c2
     def mixstate(self, state, salt=0):
         if state == 0:
@@ -193,17 +185,17 @@ class LeCustomHash:
         if gen_deep:
             if gen_deep_fold:
                 for i in range(digest_size):
-                    value=self.intpr_onebyte_fold(value+(i*3)+digest_size+pl+valuef)
-                    value=self.mixstate(value,(i*3)+1)
+                    value=self.intpr_onebyte_fold(value+i+digest_size+pl+valuef)
+                    value=self.mixstate(value,i+1)
                     out[i]=(value+(value>>self.s1)+(value>>self.s2)+(value>>self.s3))%256
             else:
                 for i in range(digest_size):
-                    value=self.intpr_onebyte(value+(i*3)+digest_size+pl+valuef)
-                    value=self.mixstate(value,(i*3)+1)
+                    value=self.intpr_onebyte(value+i+digest_size+pl+valuef)
+                    value=self.mixstate(value,i+1)
                     out[i]=(value+(value>>self.s1)+(value>>self.s2)+(value>>self.s3))%256
         else:
             for i in range(digest_size):
-                value=self.mixstate(value,(i*3)+valuef)
+                value=self.mixstate(value,i+valuef)
                 out[i]=(value+(value>>self.s1)+(value>>self.s2)+(value>>self.s3))%256
         return bytes(out)
     def process_stream(self,bytes_target=b"",digest_size=32,pl=1,ff=True,ff_rawid=True,pl_deep=True,gen_deep=True,gen_deep_fold=False): 
@@ -285,380 +277,9 @@ class LeCustomHash_StreamObject_MultiByte:
     def clear(self):
         self.reset()
 
-class LeRandom:
-    def __init__(self,hashengine=None,digest_size=32,pl=1,ff=True,ff_rawid=True,pl_deep=True,gen_deep=True,gen_deep_fold=False,reseed_every=64,min_block=64):
-        self.hashengine=LeCustomHash(masksteps=25) if hashengine is None else hashengine
-        self.digest_size=max(1,int(digest_size))
-        self.pl=max(0,int(pl))
-        self.ff=bool(ff)
-        self.ff_rawid=bool(ff_rawid)
-        self.pl_deep=bool(pl_deep)
-        self.gen_deep=bool(gen_deep)
-        self.gen_deep_fold=bool(gen_deep_fold)
-        self.reseed_every=max(1,int(reseed_every))
-        self.min_block=max(self.digest_size,int(min_block))
-        self.start=time.time()
-        self.customseed=False
-        self.seed=0
-        self.customusage=0
-        self._tag=b""
-        self._chain=b""
-        self._buf=b""
-        self._pos=0
-        self._time_ns=time.time_ns
-        self._perf_ns=time.perf_counter_ns
-        self._log=math.log
-        self._sqrt=math.sqrt
-        self._cos=math.cos
-        self._acos=math.acos
-        self._pi=math.pi
-        self._tau=2.0*math.pi
-        self._isfinite=math.isfinite
-        self._sync_tag()
-        self._reset_chain()
-    def _sync_tag(self):
-        self._tag=f"{self.digest_size}:{self.pl}:{int(self.ff)}:{int(self.ff_rawid)}:{int(self.pl_deep)}:{int(self.gen_deep)}:{int(self.gen_deep_fold)}".encode()
-    def _reset_chain(self):
-        tag=self._tag
-        if self.customseed:
-            seed_src=b"seed:"+str(self.seed).encode()+b":"+tag
-        else:
-            seed_src=b"auto:"+str(self.start).encode()+b":"+str(self._time_ns()).encode()+b":"+tag
-        self._chain=self.hashengine.process(seed_src,digest_size=self.digest_size,pl=max(1,self.pl),ff=True,ff_rawid=self.ff_rawid,pl_deep=self.pl_deep,gen_deep=True,gen_deep_fold=False)
-    def _mix_chain(self,extra=b""):
-        u=self.customusage.to_bytes(8,"big",signed=False)
-        t=b"" if self.customseed else self._perf_ns().to_bytes(8,"big",signed=False)
-        src=self._chain+b"|m|"+u+b"|"+self._tag+(b"|"+extra if extra else b"")+t
-        self._chain=self.hashengine.process(src,digest_size=self.digest_size,pl=max(1,self.pl),ff=True,ff_rawid=self.ff_rawid,pl_deep=self.pl_deep,gen_deep=True,gen_deep_fold=False)
-    def set_profile(self,digest_size=None,pl=None,ff=None,ff_rawid=None,pl_deep=None,gen_deep=None,gen_deep_fold=None):
-        if digest_size is not None:self.digest_size=max(1,int(digest_size))
-        if pl is not None:self.pl=max(0,int(pl))
-        if ff is not None:self.ff=bool(ff)
-        if ff_rawid is not None:self.ff_rawid=bool(ff_rawid)
-        if pl_deep is not None:self.pl_deep=bool(pl_deep)
-        if gen_deep is not None:self.gen_deep=bool(gen_deep)
-        if gen_deep_fold is not None:self.gen_deep_fold=bool(gen_deep_fold)
-        self.min_block=max(self.digest_size,self.min_block)
-        self._sync_tag()
-        self._buf=b""
-        self._pos=0
-        self._reset_chain()
-    def setseed(self,seed=None):
-        if seed is None:
-            self.customseed=False
-            self.seed=0
-            self.customusage=0
-        else:
-            self.customseed=True
-            self.seed=int(seed)
-            self.customusage=0
-        self._buf=b""
-        self._pos=0
-        self._reset_chain()
-    def getseed(self):
-        return self.seed
-    def _refill(self,n=None):
-        digest_size=self.digest_size
-        cap=self.min_block if n is None else (n if n>=digest_size else digest_size)
-        usage=self.customusage+1
-        self.customusage=usage
-        u=usage.to_bytes(8,"big",signed=False)
-        tag=self._tag
-        chain=self._chain
-        if self.customseed:
-            src=chain+b"|s|"+u+b"|"+tag
-        else:
-            src=chain+b"|t|"+self._time_ns().to_bytes(16,"big",signed=False)+b"|"+u+b"|"+tag
-        raw=self.hashengine.process(src,digest_size=cap+digest_size,pl=self.pl,ff=self.ff,ff_rawid=self.ff_rawid,pl_deep=self.pl_deep,gen_deep=self.gen_deep,gen_deep_fold=self.gen_deep_fold)
-        self._buf=raw[:cap]
-        self._chain=raw[cap:]
-        self._pos=0
-        if usage%self.reseed_every==0:
-            self._mix_chain()
-    def randbytes(self,n):
-        n=int(n)
-        if n<=0:return b""
-        buf=self._buf
-        pos=self._pos
-        end=pos+n
-        if end<=len(buf):
-            self._pos=end
-            return buf[pos:end]
-        out=bytearray(n)
-        view=memoryview(out)
-        got=0
-        if pos<len(buf):
-            got=len(buf)-pos
-            view[:got]=buf[pos:]
-        need=n-got
-        min_block=self.min_block
-        while need>0:
-            req=need if need>=min_block else min_block
-            self._refill(req)
-            ref=self._buf
-            take=need if need<len(ref) else len(ref)
-            view[got:got+take]=ref[:take]
-            self._pos=take
-            got+=take
-            need-=take
-        return bytes(out)
-    def _next_int(self,bits):
-        if bits<=0:return 0
-        nbytes=(bits+7)>>3
-        buf=self._buf
-        pos=self._pos
-        end=pos+nbytes
-        if end<=len(buf):
-            self._pos=end
-            raw=buf[pos:end]
-        else:
-            raw=self.randbytes(nbytes)
-        v=int.from_bytes(raw,"big")
-        ex=(nbytes<<3)-bits
-        return v>>ex if ex else v
-    def getrandbits(self,k):
-        k=int(k)
-        if k<0:raise ValueError("k>=0")
-        return 0 if k==0 else self._next_int(k)
-    def random(self):
-        return self._next_int(53)/9007199254740992.0 # [0.0,1.0)
-    def uniform(self,a,b):
-        return a+(b-a)*self.random()
-    def randint(self,a,b):
-        a,b=int(a),int(b)
-        if a>b:raise ValueError("a<=b")
-        span=b-a+1
-        bits=span.bit_length()
-        r=self._next_int(bits)
-        if r<span:return a+r
-        guard=0
-        while r>=span:
-            r=self._next_int(bits)
-            guard+=1
-            if guard>64:return a+(r%span)
-        return a+r
-    def randrange(self,start,stop=None,step=1):
-        start=int(start)
-        if stop is None:
-            if start<=0:raise ValueError("empty range")
-            return self.randint(0,start-1)
-        stop,step=int(stop),int(step)
-        if step==0:raise ValueError("step!=0")
-        if step>0:
-            if start>=stop:raise ValueError("empty range")
-            n=(stop-start+step-1)//step
-            return start+step*self.randint(0,n-1)
-        if start<=stop:raise ValueError("empty range")
-        step=-step
-        n=(start-stop+step-1)//step
-        return start-step*self.randint(0,n-1)
-    def choice(self,seq):
-        if not seq:raise IndexError("empty")
-        return seq[self.randint(0,len(seq)-1)]
-    def choices(self,population,weights=None,k=1):
-        n=len(population)
-        if n==0:raise IndexError("empty")
-        k=int(k)
-        if k<0:raise ValueError("k>=0")
-        randint=self.randint
-        if weights is None:
-            return [population[randint(0,n-1)] for _ in range(k)]
-        if len(weights)!=n:raise ValueError("weights length mismatch")
-        isfinite=self._isfinite
-        cum=[0.0]*n
-        acc=0.0
-        for i,w in enumerate(weights):
-            if not isfinite(w) or w<0.0:raise ValueError("invalid weight")
-            acc+=w
-            cum[i]=acc
-        total=cum[-1]
-        if total<=0.0 or not isfinite(total):raise ValueError("total weight must be positive")
-        rand=self.random
-        last=n-1
-        out=[None]*k
-        for idx in range(k):
-            x=rand()*total
-            lo,hi=0,last
-            while lo<hi:
-                mid=(lo+hi)>>1
-                if cum[mid]<x:lo=mid+1
-                else:hi=mid
-            out[idx]=population[lo]
-        return out
-    def sample(self,population,k):
-        n=len(population)
-        k=int(k)
-        if k<0 or k>n:raise ValueError("bad k")
-        pool=list(population)
-        randint=self.randint
-        out=[None]*k
-        for i in range(k):
-            top=n-1-i
-            j=randint(0,top)
-            out[i]=pool[j]
-            pool[j]=pool[top]
-        return out
-    def shuffle(self,x):
-        randint=self.randint
-        for i in range(len(x)-1,0,-1):
-            j=randint(0,i)
-            x[i],x[j]=x[j],x[i]
-    def _unit_u(self,eps=1e-15):
-        rand=self.random
-        u=rand()
-        if eps<u<1.0:return u
-        g=0
-        while u<=eps or u>=1.0:
-            u=rand()
-            g+=1
-            if g>64:return 0.5
-        return u
-    def gauss(self,mu=0.0,sigma=1.0):
-        u1=self._unit_u()
-        u2=self.random()
-        z0=self._sqrt(-2.0*self._log(u1))*self._cos(self._tau*u2)
-        return mu+sigma*z0
-    def normalvariate(self,mu=0.0,sigma=1.0):
-        return self.gauss(mu,sigma)
-    def expovariate(self,lambd=1.0):
-        if not self._isfinite(lambd) or lambd<=0.0:raise ValueError("lambd must be positive")
-        return -self._log(self._unit_u())/lambd
-    def triangular(self,low=0.0,high=1.0,mode=None):
-        u=self.random()
-        if high==low:return float(low)
-        c=0.5 if mode is None else (mode-low)/(high-low)
-        if c<0.0:c=0.0
-        elif c>1.0:c=1.0
-        sqrt=self._sqrt
-        if u<=c:
-            return low+(high-low)*sqrt(u*c)
-        return high-(high-low)*sqrt((1.0-u)*(1.0-c))
-    def betavariate(self,alpha,beta):
-        isfinite=self._isfinite
-        if not isfinite(alpha) or not isfinite(beta) or alpha<=0.0 or beta<=0.0:
-            raise ValueError("alpha and beta must be > 0")
-        rand=self.random
-        log=self._log
-        sqrt=self._sqrt
-        gauss=self.gauss
-        tau=self._tau
-        cos=self._cos
-        unit_u=self._unit_u
-        def _gamma(k):
-            scale=1.0
-            while k<1.0:
-                scale*=unit_u()**(1.0/k)
-                k+=1.0
-            d=k-1.0/3.0
-            c=1.0/sqrt(9.0*d)
-            g=0
-            while True:
-                u1=unit_u()
-                u2=rand()
-                x=sqrt(-2.0*log(u1))*cos(tau*u2)
-                v=1.0+c*x
-                if v<=0.0:
-                    g+=1
-                    if g>128:return scale*d
-                    continue
-                v=v*v*v
-                u=rand()
-                x2=x*x
-                if u<1.0-0.0331*x2*x2:return scale*d*v
-                if 1e-15<u<1.0 and log(u)<0.5*x2+d*(1.0-v+log(v)):return scale*d*v
-                g+=1
-                if g>128:return scale*d*v
-        ga=_gamma(alpha)
-        gb=_gamma(beta)
-        denom=ga+gb
-        return 0.0 if denom==0.0 else ga/denom
-    def paretovariate(self,alpha):
-        if not self._isfinite(alpha) or alpha<=0.0:raise ValueError("alpha must be > 0")
-        return 1.0/(self._unit_u()**(1.0/alpha))
-    def vonmisesvariate(self,mu,kappa):
-        tau=self._tau
-        if not self._isfinite(kappa) or kappa<=1e-6:
-            return self.uniform(0.0,tau)
-        if kappa>1e6:
-            return mu%tau
-        s=0.5/kappa
-        r=s+self._sqrt(1.0+s*s)
-        rand=self.random
-        cos=self._cos
-        pi=self._pi
-        g=0
-        while True:
-            u1=rand()
-            z=cos(pi*u1)
-            d=z/(r+z)
-            u2=rand()
-            if u2<1.0-d*d or u2<=0.0:
-                q=1.0/r
-                f=(q+z)/(1.0+q*z)
-                break
-            g+=1
-            if g>128:f=0.0;break
-        u3=rand()
-        sign=1.0 if u3>0.5 else -1.0
-        val=f
-        if val<-1.0:val=-1.0
-        elif val>1.0:val=1.0
-        return (mu+sign*self._acos(val))%tau
-    def randbytes_hex(self,n):
-        return self.randbytes(n).hex()
-    def token_bytes(self,n=32):
-        return self.randbytes(n)
-    def urandom(self,n):
-        n=int(n)
-        if n<0:raise ValueError("n>=0")
-        if n==0:return b""
-        out=bytearray(n)
-        view=memoryview(out)
-        digest_size=self.digest_size
-        step_size=32 if 32>digest_size else digest_size
-        pl=1 if self.pl<1 else self.pl
-        engine=self.hashengine
-        p_mod=engine.p
-        c_mul=engine.c
-        process=engine.process
-        mask128=(1<<128)-1
-        offset=0
-        step=0
-        usage=self.customusage
-        chain=self._chain
-        tag=self._tag
-        customseed=self.customseed
-        ff=self.ff
-        ff_rawid=self.ff_rawid
-        pl_deep=self.pl_deep
-        gen_deep_fold=self.gen_deep_fold
-        time_ns=self._time_ns
-        perf_ns=self._perf_ns
-        while offset<n:
-            usage+=1
-            step+=1
-            chunk_len=step_size if step_size<n-offset else n-offset
-            u=usage.to_bytes(8,"big",signed=False)
-            if customseed:
-                src=chain+b"|us|"+u+b"|"+tag+step.to_bytes(4,"big",signed=False)
-            else:
-                t_ns=time_ns()
-                p_ns=perf_ns()
-                jitter=((p_ns^(t_ns>>7)^(step*0x9E3779B97F4A7C15))*c_mul+p_mod)&mask128
-                src=chain+b"|ut|"+t_ns.to_bytes(16,"big",signed=False)+jitter.to_bytes(16,"big",signed=False)+u+b"|"+tag
-            block=process(src,digest_size=chunk_len,pl=pl,ff=ff,ff_rawid=ff_rawid,pl_deep=pl_deep,gen_deep=True,gen_deep_fold=gen_deep_fold)
-            view[offset:offset+chunk_len]=block
-            mix_len=len(block) if len(block)<digest_size else digest_size
-            chain=process(chain+block[:mix_len]+u,digest_size=digest_size,pl=1,ff=True,ff_rawid=ff_rawid,pl_deep=False,gen_deep=False,gen_deep_fold=False)
-            offset+=chunk_len
-        self.customusage=usage
-        self._chain=chain
-        return bytes(out)
-
 class LeCatchu_Engine: # main engine. developing now...
     def __init__(self, hash_engine=None, random_engine=None):
         self.hash_engine = LeCustomHash() if hash_engine is None else hash_engine
-        self.random_engine = LeRandom(hashengine=self.hash_engine) if random_engine is None else random_engine
         self.version = 10
         self.hash_digest_size = 32 # new xbase value (shhh. i miss xbase, dont say someone) (xbase=old key space anchor)
         self.hash_pl = 1
@@ -720,14 +341,14 @@ class LeCatchu_Engine: # main engine. developing now...
         for idx in range(n): out[idx] = (bytes_target[idx] - next(keygen)) % 256
         return bytes(out)
     def addiv(self, data, length=16, interval=1):  # Add IV/nonce
-        key = self.random_engine.urandom(length)
+        key = os.urandom(length)
         return key + self.raw_encrypt(data, key, interval)
     def deliv(self, data, length=16, interval=1):  # Remove IV/nonce
         key = data[:length]
         data = data[length:]
         return self.raw_decrypt(data, key, interval)
     def addla(self, data, maxlength=16): # add length anchor (to conceal the length) (before the encryption)
-        pad_len = self.random_engine.randint(1, maxlength)
+        pad_len = random.randint(1, maxlength)
         return (b"\x00" * pad_len) + b"\xff" + data
     def della(self, data): # remove length anchor
         view = memoryview(data)
@@ -748,7 +369,7 @@ class LeCatchu_Engine: # main engine. developing now...
         else:
             raise ValueError("MAC Authorization Failed.")
     def encrypt(self, data, key, interval=1, salt=None, saltlength=8):
-        salt = self.random_engine.urandom(saltlength) if salt is None else salt
+        salt = os.urandom(saltlength) if salt is None else salt
         return salt+self.raw_encrypt(data, key+salt, interval=interval)
     def decrypt(self, data, key, interval=1, saltlength=8):
         salt = data[:saltlength]
@@ -771,16 +392,26 @@ class LeCatchu_Engine: # main engine. developing now...
             return self.delmac(data, key, mac_length)
         return data
 q=LeCustomHash()
+print(q.intpr_mulbyte_fold([1,0]))
+print(q.intpr_mulbyte_fold([0,1]))
+print(q.intpr_mulbyte_fold([2,1]))
+print(q.intpr_mulbyte_fold([1,2]))
+print(q.intpr_mulbyte_fold([5,10]))
+print(q.intpr_mulbyte_fold([10,5]))
+print(q.intpr_mulbyte_fold([0,0,0,0,0,1]))
+print(q.intpr_mulbyte_fold([1,0,0,0,0,0]))
+print(q.process(b"AEA") == q.process(b"BAD"))                  # True
+print(q.process(bytes([0,4,0])) == q.process(bytes([1,0,3])))  # True
 print(q.int_sbox)
 import time
 seen = set()
 for h in range(256):
     for h2 in range(256):
-        t=time.time()
-        hh=q.process(bytes([h,h2]))
-        ts=time.time()-t
-        if h2%64==0:
-            print(bytes([h,h2]), ts*1000)
-        if h in seen:
-            print(hh)
-        seen.add(hh)
+        for h3 in range(256):
+            t=time.time()
+            hh=q.process(bytes([h,h2]))
+            ts=time.time()-t
+            if h in seen:
+                print(hh)
+                exit()
+            seen.add(hh)
