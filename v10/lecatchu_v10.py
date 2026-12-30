@@ -15,11 +15,12 @@
 
 # ============================================================================
 # PORTING GUIDE & RULES — LeCatchu v10 (LehnCATH5)
-# Recommended Base: u768 (fixed-width 768-bit intbase, e.g., 12x u64 limbs)
+# Recommended Base: u512 (fixed-width 512-bit intbase, e.g., 8x u64 limbs)
 # ============================================================================
-# 1. INTBASE: Use u768 for internal state, `p`, and folding chains to avoid
-#    heap/BigInt overhead. If `10^masksteps` exceeds 768 bits, reject it or
-#    widen limbs explicitly—never allow silent wrap/truncation.
+# 1. INTBASE: Use u512 for internal state, `p`, and folding chains to avoid
+#    heap/BigInt overhead. If `10^masksteps` or intermediate fold peaks exceed
+#    512 bits, reject it or widen limbs explicitly—never allow silent
+#    wrap/truncation.
 # 2. HASH & S-BOX: Normalize `p` (`while p < intr: p *= p; p %= intr`).
 #    Set `chunk_size = max(1, (bit_len(intr) - 1) // 8)` and prefix each chunk
 #    with `0x01` (big-endian). Keep S-box rules (Z10, no fixed points, max
@@ -52,8 +53,8 @@ class LeCustomHash:
                 raise ValueError("chunkbytes must be an int in 1..29")
             while (pow(10, masksteps).bit_length() - 1) // 8 < chunkbytes: # state grows with chunk (never chunk > state)
                 masksteps += 1
-        if 1 > masksteps or masksteps > 100:
-            raise ValueError("masksteps must be min 1 max 100")
+        if 1 > masksteps or masksteps > 74:
+            raise ValueError("masksteps must be min 1 max 74")
         self.masksteps = masksteps
         self.chunkbytes = chunkbytes # None=classic v10 output
         self.p = p # hash algo key (not a prime)
@@ -180,6 +181,7 @@ class LeCustomHash:
             out.extend((c % (1 << (take * 8))).to_bytes(take, "big"))
             i += 1
         return bytes(out)
+    
 
 class LeCatchu_Engine: # main engine. developing now...
     def __init__(self, hash_engine=None):
@@ -379,4 +381,3 @@ class LeCatchu_Engine: # main engine. developing now...
             return self.decrypt_full(ct, session_key, interval=interval, saltlength=saltlength, iv=iv, ivlength=ivlength, ivinterval=ivinterval, la=la, mac=mac, mac_length=mac_length)
         except Exception as exc:
             raise ValueError("decryption failed") from exc
-
