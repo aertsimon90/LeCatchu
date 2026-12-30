@@ -166,7 +166,7 @@ class LeCatchu_Engine: # main engine. developing now...
         self.hash_fold = True
         self.hash_endfold = True
         self.hash_ff = True
-    def hash_stream(self, key, interval=1): # deterministic key stream
+    def hash_stream(self, key, interval=8): # deterministic key stream
         proc = self.hash_engine.mulbyte
         proclight = self.hash_engine.ip_onebyte_fold
         fold = self.hash_fold
@@ -191,24 +191,24 @@ class LeCatchu_Engine: # main engine. developing now...
                     key_now = proc(pair_bytes, fold, endfold)
                     key_out = key_now
                 key_out = proclight(key_out, key_now)
-    def raw_encrypt(self, bytes_target, key, interval=1):
+    def raw_encrypt(self, bytes_target, key, interval=8):
         n = len(bytes_target)
         if n == 0: return b""
         keygen = self.hash_stream(key, interval)
         out = bytearray(n)
         for idx in range(n): out[idx] = (bytes_target[idx] + next(keygen)) % 256
         return bytes(out)
-    def raw_decrypt(self, bytes_target, key, interval=1):
+    def raw_decrypt(self, bytes_target, key, interval=8):
         n = len(bytes_target)
         if n == 0: return b""
         keygen = self.hash_stream(key, interval)
         out = bytearray(n)
         for idx in range(n): out[idx] = (bytes_target[idx] - next(keygen)) % 256
         return bytes(out)
-    def addiv(self, data, length=16, interval=1):  # Add IV/nonce
+    def addiv(self, data, length=16, interval=8):  # Add IV/nonce
         key = os.urandom(length)
         return key + self.raw_encrypt(data, key, interval)
-    def deliv(self, data, length=16, interval=1):  # Remove IV/nonce
+    def deliv(self, data, length=16, interval=8):  # Remove IV/nonce
         key = data[:length]
         data = data[length:]
         return self.raw_decrypt(data, key, interval)
@@ -260,13 +260,13 @@ class LeCatchu_Engine: # main engine. developing now...
             return org
         else:
             raise ValueError("MAC Authorization Failed.")
-    def encrypt(self, data, key, interval=1, salt=None, saltlength=8):
+    def encrypt(self, data, key, interval=8, salt=None, saltlength=8):
         salt = os.urandom(saltlength) if salt is None else salt
         return salt+self.raw_encrypt(data, key+salt, interval=interval)
-    def decrypt(self, data, key, interval=1, saltlength=8):
+    def decrypt(self, data, key, interval=8, saltlength=8):
         salt = data[:saltlength]
         return self.raw_decrypt(data[saltlength:], key+salt, interval=interval)
-    def encrypt_full(self, data, key, interval=1, salt=None, saltlength=6, iv=False, ivlength=16, ivinterval=1, la=False, la_maxlength=16, mac=True, mac_length=8):
+    def encrypt_full(self, data, key, interval=8, salt=None, saltlength=6, iv=False, ivlength=16, ivinterval=8, la=False, la_maxlength=16, mac=True, mac_length=8):
         if mac:
             data = self.addmac(data, key, mac_length)
         if la:
@@ -274,7 +274,7 @@ class LeCatchu_Engine: # main engine. developing now...
         if iv:
             data = self.addiv(data, ivlength, ivinterval)
         return self.encrypt(data, key, interval, salt, saltlength)
-    def decrypt_full(self, data, key, interval=1, saltlength=6, iv=False, ivlength=16, ivinterval=1, la=False, mac=True, mac_length=8):
+    def decrypt_full(self, data, key, interval=8, saltlength=6, iv=False, ivlength=16, ivinterval=8, la=False, mac=True, mac_length=8):
         data = self.decrypt(data, key, interval, saltlength)
         if iv:
             data = self.deliv(data, ivlength, ivinterval)
@@ -283,4 +283,3 @@ class LeCatchu_Engine: # main engine. developing now...
         if mac:
             return self.delmac(data, key, mac_length)
         return data
-
