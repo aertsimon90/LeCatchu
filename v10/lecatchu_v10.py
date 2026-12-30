@@ -6,17 +6,20 @@
 # COMING SOON.
 
 # NOTE / PORTING GUIDE (LeCatchu v10 - Standalone Engine):
-# - Arbitrary-width / decimal-modulus parity: LeCustomHash uses exact base-10 modulus self.intr = 10**masksteps
-#   (default masksteps=32 -> ~107-bit; masksteps=80 -> ~266-bit; 1024-digit decimal ~3399-bit exceeds fixed u256/u512
-#   and approaches u4096 limb ceilings). Fixed-width backends (e.g. Rust crypto-bigint Uint<LIMBS>/BoxedUint,
-#   u1024..u4096) are distinct non-parity profiles; exact parity requires dynamic limbs (base 2^32/2^64), GMP/BIGNUM,
-#   or decimal-digit/S-box translation parity.
+# - Mandatory u768 floor & decimal-modulus parity: LeCustomHash uses exact base-10 modulus self.intr = 10**masksteps
+#   (default masksteps=32 -> ~107-bit; masksteps=70 -> ~233-bit; masksteps=80 -> ~266-bit). Fixed-width C/Rust backends
+#   MUST target u768 (12 x uint64_t limbs) as the minimum floor to absorb p-squaring peaks, raw_mul headroom, and
+#   mulbyte/key_stream accumulation without silent limb truncation; u256/u512 are insufficient for strict headroom,
+#   and u1024..u4096 remain optional high-margin non-parity profiles. Exact parity still requires dynamic limbs
+#   (base 2^32/2^64), GMP/BIGNUM, or decimal-digit/S-box translation parity; any wrap/HealGuard path must match
+#   limb-width, trigger, and heal_count semantics identically across Python and native builds.
 # - S-box & digit translation: _build_sbox() builds a Z10 permutation (_sbox_ok: no fixed points, diff<=3) and
 #   mixstate()/ip_onebyte_fold() apply str(h).translate(self._tran) over decimal digits. Native ports without decimal
 #   translation must document this divergence explicitly (output will not match Python str().translate()).
 # - Chunking & stream framing: mulbyte() prefixes b"\x01" per chunk_size = max(1, (intr.bit_length()-1)//8)
-#   before big-endian int conversion; key_stream() feeds first_bytes + key_now_bytes with interval stepping;
-#   addla()/della() use 1..maxlength 0x00 runs + 0xFF anchor; addmac()/delmac() use dual-pass mulbyte_digest.
+#   before big-endian int conversion; key_stream() feeds first_bytes + key_now_bytes with interval stepping
+#   (bound endfold=False accumulators to prevent byte_len overflow); addla()/della() use 1..maxlength 0x00 runs +
+#   0xFF anchor; addmac()/delmac() use dual-pass mulbyte_digest.
 # - Toolchain intrinsics & concurrency: GCC/Clang __uint128_t, Rust widening/u128 ops, MSVC _umul128/_addcarry_u64
 #   on Windows x64; inline mul/add, hoist (p, intr, sh, _tran), reuse scratch buffers, replace delmac `==` with
 #   constant-time compare in ports, and release GIL only outside CPython API/PyObject and unsynchronized mutable state.
@@ -30,20 +33,21 @@
 # knee-jerk judgment before testing it on its own terms.
 
 import sys, os, secrets
-from functools import lru_cache
 
 sys.set_int_max_str_digits((2**31)-1)
 version = 10
 
 class LeCustomHash:
-    def __init__(self, masksteps=32, p=26874162980237961996882280910979, chunkbytes=None, fold_mode="light"):
+    def __init__(self, masksteps=24, p=26874162980237961996882280910979, chunkbytes=None, fold_mode="light"):
         self.change_init(masksteps, p, chunkbytes, fold_mode)
-    def change_init(self, masksteps=32, p=26874162980237961996882280910979, chunkbytes=None, fold_mode="light"):
+    def change_init(self, masksteps=24, p=26874162980237961996882280910979, chunkbytes=None, fold_mode="light"):
         if chunkbytes is not None:
-            if not isinstance(chunkbytes, int) or not 1 <= chunkbytes <= 52:
-                raise ValueError("chunkbytes must be an int in 1..52")
+            if not isinstance(chunkbytes, int) or not 1 <= chunkbytes <= 29:
+                raise ValueError("chunkbytes must be an int in 1..29")
             while (pow(10, masksteps).bit_length() - 1) // 8 < chunkbytes: # state grows with chunk (never chunk > state)
                 masksteps += 1
+        if 1 > masksteps or masksteps > 100:
+            raise ValueError("masksteps must be min 1 max 100")
         self.masksteps = masksteps
         self.chunkbytes = chunkbytes # None=classic v10 output
         self.p = p # hash algo key (not a prime)
@@ -93,7 +97,7 @@ class LeCustomHash:
     def ip_onebyte(self, h, salt=0): # not a hash
         h = h + 1
         salt = salt + 1
-        out = (h * (self.p * salt)) 
+        out = (h * (self.p + salt)) 
         return (out ^ (out >> 1) ^ salt) % self.intr
     def mixstate(self, h, salt=0):
         return (int(str(h).translate(self._tran)) ^ (salt*self.p)) % self.intr
@@ -103,7 +107,7 @@ class LeCustomHash:
         sh = m.bit_length() >> 1
         # 1. (ip_onebyte)
         s = salt + 1
-        out = (h + 1) * (p * s)
+        out = (h + 1) * (p + s)
         hh = (out ^ (out >> 1) ^ s) % m
         hh ^= hh >> sh
         # mixstate
@@ -116,7 +120,7 @@ class LeCustomHash:
         sh = m.bit_length() >> 1
         # 1. (ip_onebyte)
         s = salt + 1
-        out = (h + 1) * (p * s)
+        out = (h + 1) * (p + s)
         hh = (out ^ (out >> 1) ^ s) % m
         hh ^= hh >> sh
         # mixstate
@@ -124,7 +128,7 @@ class LeCustomHash:
         x = (int(str(hh).translate(self._tran)) ^ (s2 * p)) % m
         # 2. (ip_onebyte)
         s = s2 + 1
-        out = (x + 1) * (p * s)
+        out = (x + 1) * (p + s)
         out = (out ^ (out >> 1) ^ s) % m
         return (out ^ (out >> sh)) % m
     def mulbyte(self, data, fold=True, endfold=True):
@@ -369,3 +373,4 @@ class LeCatchu_Engine: # main engine. developing now...
             return self.decrypt_full(ct, session_key, interval=interval, saltlength=saltlength, iv=iv, ivlength=ivlength, ivinterval=ivinterval, la=la, mac=mac, mac_length=mac_length)
         except Exception as exc:
             raise ValueError("decryption failed") from exc
+
