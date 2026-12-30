@@ -1,5 +1,5 @@
 # LeCatchu v10
-# LehnCATH5 - Most lightweight and secure engine ever
+# LehnCATH5 - Most lightweight and secure engine ever made with LeCatchu
 # by aertsimon90 (github)
 # Everything was built from scratch.
 # The summit isn't crowded—there is only one path worthy of it. LeCatchu.
@@ -15,7 +15,7 @@
 #   mixstate()/ip_onebyte_fold() apply str(h).translate(self._tran) over decimal digits. Native ports without decimal
 #   translation must document this divergence explicitly (output will not match Python str().translate()).
 # - Chunking & stream framing: mulbyte() prefixes b"\x01" per chunk_size = max(1, (intr.bit_length()-1)//8)
-#   before big-endian int conversion; hash_stream() feeds first_bytes + key_now_bytes with interval stepping;
+#   before big-endian int conversion; key_stream() feeds first_bytes + key_now_bytes with interval stepping;
 #   addla()/della() use 1..maxlength 0x00 runs + 0xFF anchor; addmac()/delmac() use dual-pass mulbyte_digest.
 # - Toolchain intrinsics & concurrency: GCC/Clang __uint128_t, Rust widening/u128 ops, MSVC _umul128/_addcarry_u64
 #   on Windows x64; inline mul/add, hoist (p, intr, sh, _tran), reuse scratch buffers, replace delmac `==` with
@@ -29,7 +29,7 @@
 # and resistance to analysis. Read the system first, understand its parameters and trade-offs, and avoid
 # knee-jerk judgment before testing it on its own terms.
 
-import sys, time, os, secrets
+import sys, os, secrets
 from functools import lru_cache
 
 sys.set_int_max_str_digits((2**31)-1)
@@ -158,6 +158,18 @@ class LeCustomHash:
             c=self.ip_onebyte_fold(c,salt=co+i)
             out.append(c%256)
         return bytes(out)
+    def mulbyte_digest_block(self, data, fold=True, endfold=True, size=32, ff=True):
+        c = self.mulbyte(data, fold, endfold)
+        co = int(c) if ff else 0
+        step_bytes = max(1, (self.intr.bit_length() - 1) // 8)
+        out = bytearray()
+        i = 0
+        while len(out) < size:
+            c = self.ip_onebyte_fold(c, salt=co + i)
+            take = min(size - len(out), step_bytes)
+            out.extend((c % (1 << (take * 8))).to_bytes(take, "big"))
+            i += 1
+        return bytes(out)
 
 class LeCatchu_Engine: # main engine. developing now...
     def __init__(self, hash_engine=None):
@@ -166,7 +178,23 @@ class LeCatchu_Engine: # main engine. developing now...
         self.hash_fold = True
         self.hash_endfold = True
         self.hash_ff = True
-    def hash_stream(self, key, interval=8): # deterministic key stream
+        self.DH_P = int(
+            "FFFFFFFFFFFFFFFFC90FDAA22168C234C4C6628B80DC1CD1"
+            "29024E088A67CC74020BBEA63B139B22514A08798E3404DD"
+            "EF9519B3CD3A431B302B0A6DF25F14374FE1356D6D51C245"
+            "E485B576625E7EC6F44C42E9A637ED6B0BFF5CB6F406B7ED"
+            "EE386BFB5A899FA5AE9F24117C4B1FE649286651ECE45B3D"
+            "C2007CB8A163BF0598DA48361C55D39A69163FA8FD24CF5F"
+            "83655D23DCA3AD961C62F356208552BB9ED529077096966D"
+            "670C354E4ABC9804F1746C08CA18217C32905E462E36CE3B"
+            "E39E772C180E86039B2783A2EC07A28FB5C55DF06F4C52C9"
+            "DE2BCBF6955817183995497CEA956AE515D2261898FA0510"
+            "15728E5A8AACAA68FFFFFFFFFFFFFFFF",
+            16,
+        )
+        self.DH_G = 2
+        self.DH_LEN = (self.DH_P.bit_length() + 7) // 8
+    def key_stream(self, key, interval=8): # deterministic key stream (allows feed-forwarding, collision 0)
         proc = self.hash_engine.mulbyte
         proclight = self.hash_engine.ip_onebyte_fold
         fold = self.hash_fold
@@ -194,14 +222,14 @@ class LeCatchu_Engine: # main engine. developing now...
     def raw_encrypt(self, bytes_target, key, interval=8):
         n = len(bytes_target)
         if n == 0: return b""
-        keygen = self.hash_stream(key, interval)
+        keygen = self.key_stream(key, interval)
         out = bytearray(n)
         for idx in range(n): out[idx] = (bytes_target[idx] + next(keygen)) % 256
         return bytes(out)
     def raw_decrypt(self, bytes_target, key, interval=8):
         n = len(bytes_target)
         if n == 0: return b""
-        keygen = self.hash_stream(key, interval)
+        keygen = self.key_stream(key, interval)
         out = bytearray(n)
         for idx in range(n): out[idx] = (bytes_target[idx] - next(keygen)) % 256
         return bytes(out)
@@ -260,13 +288,26 @@ class LeCatchu_Engine: # main engine. developing now...
             return org
         else:
             raise ValueError("MAC Authorization Failed.")
-    def encrypt(self, data, key, interval=8, salt=None, saltlength=8):
+    def encrypt(self, data, key, interval=8, salt=None, saltlength=8): # simple and secure encryption
         salt = os.urandom(saltlength) if salt is None else salt
         return salt+self.raw_encrypt(data, key+salt, interval=interval)
-    def decrypt(self, data, key, interval=8, saltlength=8):
+    def decrypt(self, data, key, interval=8, saltlength=8): # simple and secure encryption
         salt = data[:saltlength]
         return self.raw_decrypt(data[saltlength:], key+salt, interval=interval)
+
+    # Symmetric Cipher LeCatchu:
+    def generate_key(self, key, size=256): # key size is not a problem
+        return self.hash_engine.mulbyte_digest(
+            key,
+            fold=self.hash_fold,
+            endfold=self.hash_endfold,
+            size=size,
+            ff=self.hash_ff,
+        )
     def encrypt_full(self, data, key, interval=8, salt=None, saltlength=6, iv=False, ivlength=16, ivinterval=8, la=False, la_maxlength=16, mac=True, mac_length=8):
+        """
+        Note: If you use interval=1, you obtain a symmetric stream cipher. If the interval is greater than 1, you obtain a symmetric block cipher.
+        """
         if mac:
             data = self.addmac(data, key, mac_length)
         if la:
@@ -283,3 +324,48 @@ class LeCatchu_Engine: # main engine. developing now...
         if mac:
             return self.delmac(data, key, mac_length)
         return data
+    
+    # Asymmetric Cipher LeCatchu:
+    def generate_keypair(self, seed=None, size=256):
+        if seed is None:
+            priv = secrets.randbelow(self.DH_P - 3) + 2
+        else:
+            material = seed if isinstance(seed, (bytes, bytearray, memoryview)) else str(seed).encode("utf-8")
+            digest = self.generate_key(b"LC10-KP|" + material, size=size)
+            priv = (int.from_bytes(digest, "big") % (self.DH_P - 3)) + 2
+        pub = pow(self.DH_G, priv, self.DH_P).to_bytes(self.DH_LEN, "big")
+        return pub, priv
+    def _derive_session_key(self, shared_bytes, eph_pub, pub_bytes):
+        return self.generate_key(b"LC10-ASYM-KDF|" + shared_bytes + eph_pub + pub_bytes, size=32)
+    def _valid_dh_pub(self, pub_bytes):
+        if not isinstance(pub_bytes, (bytes, bytearray, memoryview)) or len(pub_bytes) != self.DH_LEN:
+            return None
+        pub_int = int.from_bytes(pub_bytes, "big")
+        if not (1 < pub_int < self.DH_P - 1):
+            return None
+        q = (self.DH_P - 1) // 2
+        if pow(pub_int, q, self.DH_P) != 1:
+            return None
+        return pub_int
+    def encrypt_ac(self, data, pub, interval=8, salt=None, saltlength=6, iv=False, ivlength=16, ivinterval=8, la=False, la_maxlength=16, mac=True, mac_length=8):
+        pub_bytes = bytes(pub) if isinstance(pub, (bytes, bytearray, memoryview)) else b""
+        pub_int = self._valid_dh_pub(pub_bytes)
+        if pub_int is None: raise ValueError("invalid public key")
+        eph_pub, eph_priv = self.generate_keypair()
+        shared_bytes = pow(pub_int, eph_priv, self.DH_P).to_bytes(self.DH_LEN, "big")
+        session_key = self._derive_session_key(shared_bytes, eph_pub, pub_bytes)
+        ct = self.encrypt_full(data, session_key, interval=interval, salt=salt, saltlength=saltlength, iv=iv, ivlength=ivlength, ivinterval=ivinterval, la=la, la_maxlength=la_maxlength, mac=True if mac is None else mac, mac_length=mac_length)
+        return eph_pub + ct
+    def decrypt_ac(self, data, priv, pub=None, interval=8, saltlength=6, iv=False, ivlength=16, ivinterval=8, la=False, mac=True, mac_length=8):
+        if len(data) <= self.DH_LEN: raise ValueError("invalid packet")
+        eph_pub = data[:self.DH_LEN]
+        ct = data[self.DH_LEN:]
+        eph_int = self._valid_dh_pub(eph_pub)
+        if eph_int is None: raise ValueError("invalid ephemeral public key")
+        pub_bytes = pow(self.DH_G, priv, self.DH_P).to_bytes(self.DH_LEN, "big") if pub is None else bytes(pub)
+        shared_bytes = pow(eph_int, priv, self.DH_P).to_bytes(self.DH_LEN, "big")
+        session_key = self._derive_session_key(shared_bytes, eph_pub, pub_bytes)
+        try:
+            return self.decrypt_full(ct, session_key, interval=interval, saltlength=saltlength, iv=iv, ivlength=ivlength, ivinterval=ivinterval, la=la, mac=mac, mac_length=mac_length)
+        except Exception as exc:
+            raise ValueError("decryption failed") from exc
