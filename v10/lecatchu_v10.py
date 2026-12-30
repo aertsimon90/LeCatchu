@@ -5,25 +5,6 @@
 # The summit isn't crowded—there is only one path worthy of it. LeCatchu.
 # COMING SOON.
 
-# NOTE / PORTING GUIDE (LeCatchu v10 - Standalone Engine):
-# - Mandatory u768 floor & decimal-modulus parity: LeCustomHash uses exact base-10 modulus self.intr = 10**masksteps
-#   (default masksteps=32 -> ~107-bit; masksteps=70 -> ~233-bit; masksteps=80 -> ~266-bit). Fixed-width C/Rust backends
-#   MUST target u768 (12 x uint64_t limbs) as the minimum floor to absorb p-squaring peaks, raw_mul headroom, and
-#   mulbyte/key_stream accumulation without silent limb truncation; u256/u512 are insufficient for strict headroom,
-#   and u1024..u4096 remain optional high-margin non-parity profiles. Exact parity still requires dynamic limbs
-#   (base 2^32/2^64), GMP/BIGNUM, or decimal-digit/S-box translation parity; any wrap/HealGuard path must match
-#   limb-width, trigger, and heal_count semantics identically across Python and native builds.
-# - S-box & digit translation: _build_sbox() builds a Z10 permutation (_sbox_ok: no fixed points, diff<=3) and
-#   mixstate()/ip_onebyte_fold() apply str(h).translate(self._tran) over decimal digits. Native ports without decimal
-#   translation must document this divergence explicitly (output will not match Python str().translate()).
-# - Chunking & stream framing: mulbyte() prefixes b"\x01" per chunk_size = max(1, (intr.bit_length()-1)//8)
-#   before big-endian int conversion; key_stream() feeds first_bytes + key_now_bytes with interval stepping
-#   (bound endfold=False accumulators to prevent byte_len overflow); addla()/della() use 1..maxlength 0x00 runs +
-#   0xFF anchor; addmac()/delmac() use dual-pass mulbyte_digest.
-# - Toolchain intrinsics & concurrency: GCC/Clang __uint128_t, Rust widening/u128 ops, MSVC _umul128/_addcarry_u64
-#   on Windows x64; inline mul/add, hoist (p, intr, sh, _tran), reuse scratch buffers, replace delmac `==` with
-#   constant-time compare in ports, and release GIL only outside CPython API/PyObject and unsynchronized mutable state.
-
 # NOTE / PERSPECTIVE (LeCatchu v10 - LehnCATH5):
 # Designed not merely as a rigid cryptographic standard, but as a customizable, evolvable cryptography
 # and mixing engine—built from zero dependencies as an artistic craft with mathematical intent.
@@ -31,6 +12,31 @@
 # and institutional adoption, whereas novel architectures earn evaluation on their own mechanics, telemetry,
 # and resistance to analysis. Read the system first, understand its parameters and trade-offs, and avoid
 # knee-jerk judgment before testing it on its own terms.
+
+# ============================================================================
+# PORTING GUIDE & RULES — LeCatchu v10 (LehnCATH5)
+# Recommended Base: u768 (fixed-width 768-bit intbase, e.g., 12x u64 limbs)
+# ============================================================================
+# 1. INTBASE: Use u768 for internal state, `p`, and folding chains to avoid
+#    heap/BigInt overhead. If `10^masksteps` exceeds 768 bits, reject it or
+#    widen limbs explicitly—never allow silent wrap/truncation.
+# 2. HASH & S-BOX: Normalize `p` (`while p < intr: p *= p; p %= intr`).
+#    Set `chunk_size = max(1, (bit_len(intr) - 1) // 8)` and prefix each chunk
+#    with `0x01` (big-endian). Keep S-box rules (Z10, no fixed points, max
+#    differential <= 3, 128 retries) and exact `fold_mode` ("light" / "max").
+# 3. KEYSTREAM: Use `(pt + ks) mod 256` / `(ct - ks) mod 256` (safe negative
+#    mod). Keep `interval == 1` (stream) and `interval > 1` (re-seed) parity.
+# 4. WIRE FORMAT:
+#    - encrypt:    [salt] || raw_enc(data, key || salt)
+#    - addiv:      [iv]   || raw_enc(data, iv)
+#    - addla:      [0x00 * (1..maxlength)] || [0xFF] || data
+#    - addmac:     [tag]  || data (compare tag in constant time!)
+#    - encrypt_ac: [eph_pub (DH_LEN)] || ct
+# 5. ASYMMETRIC: Validate DH pub (`len == DH_LEN`, `1 < pub < DH_P - 1`,
+#    `pub^((DH_P-1)/2) mod DH_P == 1`). Preserve KDF prefixes `"LC10-KP|"`
+#    and `"LC10-ASYM-KDF|"`. Use a uniform error on `decrypt_ac` failure.
+# 6. PARITY: Verify ports against Python golden vectors before production.
+# ============================================================================
 
 import sys, os, secrets
 
