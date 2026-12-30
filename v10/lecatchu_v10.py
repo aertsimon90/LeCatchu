@@ -29,17 +29,6 @@
 # and resistance to analysis. Read the system first, understand its parameters and trade-offs, and avoid
 # knee-jerk judgment before testing it on its own terms.
 
-# NOTE / SECURITY & TELEMETRY PROOF (LeCatchu v10):
-# SAC key=0.49848±0.02849 msg=0.50045±0.02793 xor_pool=7.98238 xor_32B=4.88340
-# col(1200) full=0 p32=0 p16=12 1B=256/256
-# pool ent=7.99458 chi2=245.62 mono=1.1992 runs=0.6692 ac1=0.00184 ac8=0.00163 rep16=0
-# env 30/30 uniq=30/30 ent=7.93510 rej=5/5 mac_dt=-1.30us
-# speed m20=11275.52H/s (0.01558x c_blake2b) m80=6681.25H/s (0.00923x c_blake2b) ref_c_blake2b=723938.2H/s
-# pure_py_blake2b(400-col/4KB parity, seed=20261230): SAC key=0.49926±0.02857 msg=0.49879±0.03150 xor_pool=7.93889 xor_32B=4.86913 p16=2 1B=256/256 ent=7.95083 chi2=275.12 mono=1.6683 runs=0.1906 ac1=-0.00152 ac8=-0.00558 rep16=0 mac_dt=-2.15us speed=5345.71H/s (v10 m20 ~2.11x, m80 ~1.25x faster)
-# audit: delmac uses `==` (not constant-time hmac.compare_digest); addmac/delmac is a custom digest-MAC, not HMAC;
-# raw_encrypt KPA keystream recovery and fixed-salt same-length diff leak remain true by design;
-# scope: empirical telemetry only; no formal IND-CCA2/collision/PRF proof or NIST/IETF drop-in claim.
-
 import sys, time, os, secrets
 from functools import lru_cache
 
@@ -47,8 +36,16 @@ sys.set_int_max_str_digits((2**31)-1)
 version = 10
 
 class LeCustomHash:
-    def __init__(self, masksteps=32, p=26874162980237961996882280910979):
+    def __init__(self, masksteps=32, p=26874162980237961996882280910979, chunkbytes=None, fold_mode="light"):
+        self.change_init(masksteps, p, chunkbytes, fold_mode)
+    def change_init(self, masksteps=32, p=26874162980237961996882280910979, chunkbytes=None, fold_mode="light"):
+        if chunkbytes is not None:
+            if not isinstance(chunkbytes, int) or not 1 <= chunkbytes <= 52:
+                raise ValueError("chunkbytes must be an int in 1..52")
+            while (pow(10, masksteps).bit_length() - 1) // 8 < chunkbytes: # state grows with chunk (never chunk > state)
+                masksteps += 1
         self.masksteps = masksteps
+        self.chunkbytes = chunkbytes # None=classic v10 output
         self.p = p # hash algo key (not a prime)
         self.intr = pow(10, masksteps) # integer steps count. (for hash security and speed) (high=security,low=fast)
         while self.p < self.intr:
@@ -57,17 +54,10 @@ class LeCustomHash:
         self.sbox = self._build_sbox()
         self._tran = str.maketrans("0123456789", self.sbox) # fast digit substitution table
         self.chunk_size = max(1, (self.intr.bit_length() - 1) // 8)
-        self.version = 10
-    def change_init(self, masksteps=32, p=26874162980237961996882280910979):
-        self.masksteps = masksteps
-        self.p = p # hash algo key (not a prime)
-        self.intr = pow(10, masksteps) # integer steps count. (for hash security and speed) (high=security,low=fast)
-        while self.p < self.intr:
-            self.p = (self.p * self.p)
-        self.p = self.p % self.intr
-        self.sbox = self._build_sbox()
-        self._tran = str.maketrans("0123456789", self.sbox)
-        self.chunk_size = max(1, (self.intr.bit_length() - 1) // 8)
+        if fold_mode == "light":
+            self.ip_onebyte_fold = self._ip_onebyte_fold_light
+        elif fold_mode == "max":
+            self.ip_onebyte_fold = self._ip_onebyte_fold_max
         self.version = 10
     def _build_sbox(self) -> str:
         p = self.p
@@ -105,13 +95,22 @@ class LeCustomHash:
         salt = salt + 1
         out = (h * (self.p * salt)) 
         return (out ^ (out >> 1) ^ salt) % self.intr
-        """h=h+1
-        salt=salt+1
-        out=((h*(self.p*salt))+(self.p2*h))%self.intr
-        return (out^(out>>1)^salt)%self.intr"""
     def mixstate(self, h, salt=0):
         return (int(str(h).translate(self._tran)) ^ (salt*self.p)) % self.intr
-    def ip_onebyte_fold(self, h, salt=0): # not a hash
+    def _ip_onebyte_fold_light(self, h, salt=0):
+        m = self.intr
+        p = self.p
+        sh = m.bit_length() >> 1
+        # 1. (ip_onebyte)
+        s = salt + 1
+        out = (h + 1) * (p * s)
+        hh = (out ^ (out >> 1) ^ s) % m
+        hh ^= hh >> sh
+        # mixstate
+        s2 = s ^ hh
+        x = (int(str(hh).translate(self._tran)) ^ (s2 * p)) % m
+        return (x ^ (x >> sh)) % m
+    def _ip_onebyte_fold_max(self, h, salt=0):
         m = self.intr
         p = self.p
         sh = m.bit_length() >> 1
@@ -128,10 +127,6 @@ class LeCustomHash:
         out = (x + 1) * (p * s)
         out = (out ^ (out >> 1) ^ s) % m
         return (out ^ (out >> sh)) % m
-        """hh=self.ip_onebyte(h,salt=salt)
-        s2=(salt+1)^hh
-        out=self.ip_onebyte(self.mixstate(hh,salt=s2),salt=s2)
-        return (out^(out>>1)^s2)%self.intr"""
     def mulbyte(self, data, fold=True, endfold=True):
         if not data:
             raise ValueError("No inputs.")
@@ -173,6 +168,7 @@ class LeCatchu_Engine: # main engine. developing now...
         self.hash_ff = True
     def hash_stream(self, key, interval=1): # deterministic key stream
         proc = self.hash_engine.mulbyte
+        proclight = self.hash_engine.ip_onebyte_fold
         fold = self.hash_fold
         endfold = self.hash_endfold
         byte_len = max(1, (self.hash_engine.intr.bit_length() + 7) // 8)
@@ -186,12 +182,15 @@ class LeCatchu_Engine: # main engine. developing now...
                 yield key_now
         else:
             step = 0
+            key_out = key_now
             while True:
-                yield key_now
+                yield key_out # we can't let the same key for you
                 step += 1
                 if step % interval == 0:
                     pair_bytes = first_bytes + key_now.to_bytes(byte_len, "big")
                     key_now = proc(pair_bytes, fold, endfold)
+                    key_out = key_now
+                key_out = proclight(key_out, key_now)
     def raw_encrypt(self, bytes_target, key, interval=1):
         n = len(bytes_target)
         if n == 0: return b""
@@ -284,3 +283,4 @@ class LeCatchu_Engine: # main engine. developing now...
         if mac:
             return self.delmac(data, key, mac_length)
         return data
+
