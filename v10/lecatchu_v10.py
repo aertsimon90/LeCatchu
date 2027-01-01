@@ -21,7 +21,7 @@
 # 5. AC: u2048 pub check + "LC10-KP|" / "LC10-ASYM-KDF|" -> u512 sym; uniform err.
 # 6. Bench (u512, C -O3 vs Py 3.14): dig 1.44M vs 13.4k ops/s (~107x); 64KB 4.03MB/s vs 36.3KB/s (~111x).
 
-import sys, os, secrets
+import sys, os, secrets, math
 
 sys.set_int_max_str_digits((2**31)-1)
 version = 10
@@ -39,11 +39,8 @@ class LeCustomHash:
             raise ValueError("masksteps must be min 1 max 74")
         self.masksteps = masksteps
         self.chunkbytes = chunkbytes # None=classic v10 output
-        self.p = p # hash algo key (not a prime)
         self.intr = pow(10, masksteps) # integer steps count. (for hash security and speed) (high=security,low=fast)
-        while self.p < self.intr:
-            self.p = (self.p * self.p)
-        self.p = self.p % self.intr
+        self.p = self._derive_p(p, self.intr, fold_mode, chunkbytes) # hash algo key (not a prime)
         self.sbox = self._build_sbox()
         self._tran = str.maketrans("0123456789", self.sbox) # fast digit substitution table
         self.chunk_size = max(1, (self.intr.bit_length() - 1) // 8)
@@ -52,6 +49,44 @@ class LeCustomHash:
         elif fold_mode == "max":
             self.ip_onebyte_fold = self._ip_onebyte_fold_max
         self.version = 10
+    def _derive_p(self, p, intr: int, fold_mode: str, chunkbytes):
+        if intr <= 1:
+            return 1
+        if p is None:
+            seed = secrets.randbelow(intr - 1) + 1
+        elif isinstance(p, (bytes, bytearray, memoryview)):
+            seed = int.from_bytes(p, "big") or 1
+        else:
+            seed = abs(int(p)) or 1
+        ctx = (
+            (self.masksteps * 0x9E3779B97F4A7C15)
+            ^ ((0 if chunkbytes is None else chunkbytes + 1) * 0xBF58476D1CE4E5B9)
+            ^ (0xA5A5A5A5A5A5A5A5 if fold_mode == "max" else 0x5A5A5A5A5A5A5A5A)
+        )
+        mask64 = (1 << 64) - 1
+        state = (seed ^ ctx) & ((1 << max(64, intr.bit_length() + 64)) - 1)
+        if state == 0:
+            state = 0xD1B54A32D192ED03
+        acc = 0
+        rounds = (intr.bit_length() // 64) + 3
+        for r in range(rounds):
+            x = (state + r * 0x9E3779B97F4A7C15) & mask64
+            x = ((x ^ (x >> 30)) * 0xBF58476D1CE4E5B9) & mask64
+            x = ((x ^ (x >> 27)) * 0x94D049BB133111EB) & mask64
+            x ^= x >> 31
+            state = ((state << 64) ^ (x * 0x100000001B3) ^ (seed >> (r % 32))) & (
+                (1 << max(128, intr.bit_length() + 64)) - 1
+            )
+            acc = (acc << 64) ^ x
+        val = (acc % (intr - 1)) + 1
+        if intr > 10:
+            if val % 2 == 0:
+                val = (val + 1) if val + 1 < intr else (val - 1)
+            while math.gcd(val, 10) != 1:
+                val = (val + 2) % intr
+                if val == 0:
+                    val = 1
+        return val
     def _build_sbox(self) -> str:
         p = self.p
         intr = self.intr
