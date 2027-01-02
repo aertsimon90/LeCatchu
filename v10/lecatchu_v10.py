@@ -1,4 +1,4 @@
-# LeCatchu v10 (10.0.3)
+# LeCatchu v10 (10.0.6)
 # LehnCATH5 - Most lightweight and secure engine ever made with LeCatchu
 # by aertsimon90 (github)
 # Everything was built from scratch.
@@ -23,7 +23,11 @@
 
 import sys, os, secrets, math
 
-sys.set_int_max_str_digits((2**31)-1)
+# Compatible with Python 3.9+ (set_int_max_str_digits is 3.11+)
+try:
+    sys.set_int_max_str_digits((2**31) - 1)
+except AttributeError:
+    pass
 version = 10
 
 class LeCustomHash:
