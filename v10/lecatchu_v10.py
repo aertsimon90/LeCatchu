@@ -230,17 +230,19 @@ class LeCatchu_Engine: # main engine. developing now...
         self.DH_G = 2
         self.DH_LEN = (self.DH_P.bit_length() + 7) // 8
     def key_stream(self, key, interval=8): # deterministic key stream (allows feed-forwarding, collision 0)
-        proc = self.hash_engine.mulbyte
         proclight = self.hash_engine.ip_onebyte_fold
         xbase = self.hash_xbase
-        byte_len = max(1, (self.hash_engine.intr.bit_length() + 7) // 8)
         dest_list = self.hash_engine.mulbyte_muldest(key, xbase=xbase)
-        first_bytes = b"".join(dest_list) if isinstance(dest_list, (list, tuple)) else dest_list
-        key_now = proc(first_bytes)
+        dest_ints = [int.from_bytes(h, "big") for h in dest_list] if isinstance(dest_list, (list, tuple)) else [int.from_bytes(dest_list, "big")]
+        key_now = self.hash_engine.mulbyte(key)
+        for idx, co in enumerate(dest_ints):
+            key_now = proclight(key_now, salt=co + idx)
         if interval == 1:
+            step = 0
             while True:
-                pair_bytes = first_bytes + key_now.to_bytes(byte_len, "big")
-                key_now = proc(pair_bytes)
+                for idx, co in enumerate(dest_ints):
+                    key_now = proclight(key_now, salt=co + step + idx)
+                step += 1
                 yield key_now
         else:
             step = 0
@@ -249,8 +251,8 @@ class LeCatchu_Engine: # main engine. developing now...
                 yield key_out # we can't let the same key for you
                 step += 1
                 if step % interval == 0:
-                    pair_bytes = first_bytes + key_now.to_bytes(byte_len, "big")
-                    key_now = proc(pair_bytes)
+                    for idx, co in enumerate(dest_ints):
+                        key_now = proclight(key_now, salt=co + step + idx)
                     key_out = key_now
                 key_out = proclight(key_out, key_now)
     # NOTE (LeCatchu v10 / LehnCATH5 — raw_encrypt & raw_decrypt):
@@ -407,6 +409,6 @@ class LeCatchu_Engine: # main engine. developing now...
         shared_bytes = pow(eph_int, priv, self.DH_P).to_bytes(self.DH_LEN, "big")
         session_key = self._derive_session_key(shared_bytes, eph_pub, pub_bytes)
         try:
-            return self.decrypt_full(ct, session_key, interval=interval, saltlength=saltlength, iv=iv, ivlength=ivlength, ivinterval=ivinterval, la=la, mac=mac, mac_length=mac_length)
+            return self.decrypt_full(ct, session_key, interval=interval, saltlength=saltlength, iv=iv, ivlength=ivinterval, ivinterval=ivinterval, la=la, mac=mac, mac_length=mac_length)
         except Exception as exc:
             raise ValueError("decryption failed") from exc
