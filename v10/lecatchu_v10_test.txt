@@ -1,1 +1,188 @@
+==========================================================================================
+LECATCHU v10 (LehnCATH5) BIRLESIK KRIPTANALIZ RAPORU
+{"lecatchulib": "10.0.9", "accelerated": true, "profile": "deep", "seed": 1010, "python": "3.14.0", "machine": "AMD64"}
+==========================================================================================
 
+## 1. Round-trip, parite, KAT, konfigurasyon
+  [PASS] round-trip matrisi: 3520/3520
+  [INFO] sbox kaldirilmis mi: has_sbox_attr=False
+  [INFO] C cekirdegi: ACCELERATED=True
+  [PASS] C == saf Python (parite): 12 config, fark=[]
+  [PASS] KAT parmak izi: 00ab47b558a4e52950871aca18f757bb0624d78714aa298ec15d2c6470e366fb
+  [INFO] p tohumu 0 ve 1 ayni p veriyor mu: True
+  [WARN] p ve -p farkli davranir: abs() isaret bilgisini atiyor
+  [INFO] S-box kalite kapisi: atlandi (sistem sbox kullanmiyor)
+  [WARN] masksteps ARX/mod karistirmayi etkiliyor: farkli cikti=2/4
+  [PASS] gecersiz girdi reddi: bos mulbyte: ValueError: No inputs.
+  [PASS] gecersiz girdi reddi: str veri: TypeError: can only concatenate str (not "int") to str
+  [PASS] gecersiz girdi reddi: str anahtar: TypeError: can only concatenate str (not "bytes") to str
+  [PASS] gecersiz girdi reddi: interval=0: ZeroDivisionError: division by zero
+  [PASS] gecersiz girdi reddi: masksteps=0: ValueError: masksteps must be min 1 max 74
+  [PASS] gecersiz girdi reddi: masksteps=75: ValueError: masksteps must be min 1 max 74
+  [PASS] gecersiz fold_mode reddi: ValueError: fold_mode must be 'light' or 'max'
+  [WARN] negatif interval reddi: sessizce kabul edildi
+  (0.9s)
+
+## 2. Rastgelelik bataryasi (NIST SP800-22 alt kumesi + ek testler)
+  [PASS] KONTROL os.urandom (testin kendisini dogrular): red=0/450 (sans siniri 5) entropi=7.9993 lzma=1.000
+  [PASS] keystream interval=1: red=0/450 (sans siniri 5) entropi=7.9993 lzma=1.000
+  [PASS] keystream interval=2: red=0/450 (sans siniri 5) entropi=7.9993 lzma=1.000
+  [PASS] keystream interval=8: red=0/450 (sans siniri 5) entropi=7.9993 lzma=1.000
+  [PASS] keystream interval=64: red=0/450 (sans siniri 5) entropi=7.9993 lzma=1.000
+  [PASS] keystream interval=4096: red=0/450 (sans siniri 5) entropi=7.9993 lzma=1.000
+  [PASS] keystream zayif anahtar (tek bayt): red=0/450 (sans siniri 5) entropi=7.9993 lzma=1.000
+  [PASS] keystream ardisik sifir anahtarlar: red=0/450 (sans siniri 5) entropi=7.9993 lzma=1.000
+  [PASS] sifreli metin, tekrarli duz metin: red=0/450 (sans siniri 5) entropi=7.9993 lzma=1.000
+  [PASS] mulbyte_digest uzun cikti: red=1/450 (sans siniri 5) entropi=7.9993 lzma=1.000 basarisiz={'autocorr-2': 1}
+  [PASS] mulbyte_digest_block uzun cikti: red=1/450 (sans siniri 5) entropi=7.9993 lzma=1.000 basarisiz={'approx-entropy': 1}
+  [PASS] sayac girdili digest (ilk 32 bayt): red=0/450 (sans siniri 5) entropi=7.9993 lzma=1.000
+  [PASS] keystream fold_mode=max: red=0/450 (sans siniri 5) entropi=7.9993 lzma=1.000
+  (1061.2s)
+
+## 3. Cig etkisi (SAC)
+  [FAIL] digest girdi 1 bayt: ortalama=49.93% en kotu bit z=6.79 min=41.0% max=59.8%
+  [PASS] digest girdi 8 bayt: ortalama=49.92% en kotu bit z=2.94 min=39.1% max=60.2%
+  [PASS] digest girdi 9 bayt: ortalama=49.96% en kotu bit z=3.90 min=39.1% max=61.7%
+  [PASS] digest girdi 10 bayt: ortalama=50.03% en kotu bit z=3.08 min=38.7% max=60.9%
+  [PASS] digest girdi 18 bayt: ortalama=49.99% en kotu bit z=2.83 min=39.5% max=60.9%
+  [PASS] digest girdi 64 bayt: ortalama=50.00% en kotu bit z=3.54 min=37.9% max=60.9%
+  [PASS] digest girdi 300 bayt: ortalama=49.92% en kotu bit z=2.88 min=39.1% max=59.0%
+  [PASS] anahtar -> keystream (interval=8): ortalama=50.02% en kotu bit z=3.08 min=42.0% max=56.8%
+  [PASS] anahtar -> keystream (interval=1): ortalama=50.01% en kotu bit z=3.03 min=42.6% max=57.8%
+  [PASS] salt -> keystream: ortalama=49.98% en kotu bit z=4.33 min=42.6% max=58.6%
+  [INFO] duz metin cigi (ayni salt): farkli bayt=1/268; toplamsal akis sifrelerinde (AES-CTR dahil) beklenen budur, zafiyet sayilmaz
+  [PASS] rastgele salt ile ayni mesaj farkli sifrelenir:
+  [PASS] salt tekrari yok (2000 mesaj): 2000
+  [INFO] salt tekrar edilirse P1-P2 sizar: dogrulandi=True; salt=... parametresini elle sabitlemeyin
+  (1.7s)
+
+## 4. Butunluk: kurcalama, yanlis anahtar, oracle, zamanlama
+  [PASS] bit cevirme/kirpma/uzatma [varsayilan]: 943 varyant, kabul=0
+  [PASS] tek tip hata mesaji [varsayilan]: {'ValueError: MAC Authorization Failed.': 943}
+  [PASS] bit cevirme/kirpma/uzatma [iv+la]: 1231 varyant, kabul=0
+  [WARN] tek tip hata mesaji [iv+la]: {'ValueError: invalid length anchor': 393, 'ValueError: MAC Authorization Failed.': 838} -> decrypt_full hata oracle'i sizdirabilir
+  [PASS] bit cevirme/kirpma/uzatma [interval=1]: 943 varyant, kabul=0
+  [PASS] tek tip hata mesaji [interval=1]: {'ValueError: MAC Authorization Failed.': 943}
+  [PASS] yanlis/yakin anahtar reddi: kabul=0
+  [PASS] yanlis interval reddi:
+  [PASS] rastgele cop paket reddi (2000): kabul=0
+  [PASS] 1 baytlik MAC sahtecilik orani teoriye uygun: 0.00269 (teori 0.00391)
+  [WARN] mac_length=0 reddedilmeli: sessizce kimlik dogrulamasiz calisiyor
+  [INFO] MAC'siz encrypt() degistirilebilir: b'AMOUNT=9100'; yalniz encrypt_full(mac=True) kullanin
+  [PASS] MAC anahtar/veri sinir belirsizligi yok:
+  [WARN] MAC sabit zamanli karsilastirma: delmac '==' kullaniyor; hmac.compare_digest onerilir (kaynak incelemesi)
+  [WARN] alan ayrimi (domain separation) yok: anahtar akisi tohumu mulbyte(key+salt), MAC ic degeri mulbyte(key+data): ayni fonksiyon, etiket yok (kaynak incelemesi)
+  [WARN] salt/interval/bayraklar MAC kapsaminda degil: degisiklik bozuk cozumle dolayli yakalaniyor (kaynak incelemesi)
+  [WARN] parola germe (KDF) yok: dusuk entropili parolalar cok hizli denenebilir; once scrypt/argon2 uygulayin
+  (0.2s)
+
+## 5. Asimetrik (DH-2048 + LeCatchu KDF)
+  [PASS] DH_P 2048 bit guvenli asal:
+  [PASS] G asal mertebeli alt grubu uretiyor: G=2
+  [PASS] asimetrik round-trip matrisi: 12 durum
+  [PASS] gecersiz acik anahtar reddi (encrypt): 0:
+  [PASS] gecersiz eph reddi (decrypt): 0:
+  [PASS] gecersiz acik anahtar reddi (encrypt): 1:
+  [PASS] gecersiz eph reddi (decrypt): 1:
+  [PASS] gecersiz acik anahtar reddi (encrypt): p-1:
+  [PASS] gecersiz eph reddi (decrypt): p-1:
+  [PASS] gecersiz acik anahtar reddi (encrypt): p:
+  [PASS] gecersiz eph reddi (decrypt): p:
+  [PASS] gecersiz acik anahtar reddi (encrypt): karesel olmayan:
+  [PASS] gecersiz eph reddi (decrypt): karesel olmayan:
+  [PASS] gecersiz acik anahtar reddi (encrypt): hepsi-FF:
+  [PASS] gecersiz eph reddi (decrypt): hepsi-FF:
+  [PASS] gecersiz acik anahtar reddi (encrypt): kisa:
+  [PASS] gecersiz acik anahtar reddi (encrypt): uzun:
+  [PASS] gecersiz acik anahtar reddi (encrypt): None:
+  [PASS] asimetrik paket kurcalama: 2256 varyant, kabul=0, hata turleri=2
+  [PASS] tek tip asimetrik hata: ['ValueError: invalid ephemeral public key', 'ValueError: decryption failed']
+  [PASS] yanlis ozel anahtar reddi:
+  [PASS] her mesajda yeni gecici anahtar: 50/50
+  [PASS] tohumlu anahtar deterministik:
+  [WARN] tohumlu anahtar cifti germe yapmiyor: 1.06 ms/deneme; seed=parola kullanimi sozluk saldirisina acik
+  [INFO] gonderici kimlik dogrulamasi yok: acik anahtari bilen herkes gecerli paket uretir (ECIES gibi)
+  (9.6s)
+
+## 6a. Ic durum boyutu ve carpisma olceklemesi
+  [WARN] ic durum >= 128 bit: log2(10^24)=79.7 bit; durum carpismasi ~2^40 islem. digest/KDF/MAC uzunlugu ne olursa olsun entropi bunu asamaz
+  [PASS] dogum gunu carpismasi masksteps=6: medyan=1150 ideal=1177 oran=0.98
+  [PASS] dogum gunu carpismasi masksteps=8: medyan=9012 ideal=11774 oran=0.77
+  [PASS] dogum gunu carpismasi masksteps=10: medyan=84271 ideal=117741 oran=0.72
+  [PASS] dogum gunu carpismasi masksteps=12: medyan=897050 ideal=1177410 oran=0.76
+  [WARN] carpisan iki anahtar esdeger (masksteps=6): 1317 denemede bulundu; 512B digest ve keystream ayni=True
+  [WARN] MAC ic carpismasi (masksteps=6, anahtar/oracle varsayimi): 1366 denemede; 32 baytlik etiketler ayni=True: etiket uzatmak ic siniri yukseltmiyor
+  [WARN] farkli tohum ayni DH anahtari (masksteps=6): ayni=True
+  (40.6s)
+
+## 6b. Fonksiyon grafigi ve anahtar akisi periyodu
+  [WARN] goruntu orani [light] (ideal 0.632): 0.5191
+  [WARN] goruntu orani [max] (ideal 0.632): 0.5051
+  [PASS] keystream rho uzunlugu masksteps=6: medyan=720 ideal=1177 en kisa=120
+  [PASS] keystream rho uzunlugu masksteps=8: medyan=9562 ideal=11774 en kisa=876
+  [INFO] varsayilan icin beklenen periyot: ~2^40 kelime (interval=1); tek mesajda pratikte ulasilmaz
+  (4.7s)
+
+## 6c. Bilinen duz metinle durum geri kazanimi (kucultulmus parametre)
+  [WARN] anahtarsiz cozme (masksteps=6): 16 bayt bilinen metin -> tum mesaj cozuldu=True, 0.00s. Aranan yalniz key_first (anahtar uzunlugundan bagimsiz)
+  [INFO] varsayilana ekstrapolasyon: 10^24 / 523,863 hash/s = 6.1e+10 cekirdek-yil (ozel donanim daha hizli olur)
+  (0.0s)
+
+## 6d. Yapisal carpisma, diferansiyel, dogrusal sapma, varsayilan disi ayarlar
+  [PASS] yapisal carpisma fold=True endfold=True: 66986 girdi, carpisma=0
+  [PASS] yapisal carpisma fold=True endfold=False: 66986 girdi, carpisma=0
+  [PASS] yapisal carpisma fold=False endfold=True: 66986 girdi, carpisma=0
+  [PASS] yapisal carpisma fold=False endfold=False: 66986 girdi, carpisma=0
+  [PASS] diferansiyel delta=0x01: en sik cikti farki 1 kez
+  [PASS] diferansiyel delta=0x80: en sik cikti farki 1 kez
+  [PASS] diferansiyel delta=0xff: en sik cikti farki 1 kez
+  [PASS] dogrusal yaklasim sapmasi (600 maske): en buyuk |z|=3.10
+  [PASS] keystream fold=False endfold=True ff=True: red=0/450 (sans siniri 5) entropi=7.9986 lzma=1.001
+  [FAIL] keystream fold=True endfold=False ff=True: OverflowError: int too big to convert -- hash_fold=False iken key_stream'in byte_len hesabi, sinirsiz (mod ile kisitlanmamis) ip_onebyte ciktisina gore yapiliyor; to_bytes() tasiyor. Hem C hem saf Python yolunda (LECATCHULIB_PURE farketmez) yeniden uretildi. Calistirici: e=Engine(); e.hash_fold=False; e.raw_encrypt(b'x'*100, b'k', 8)
+  [FAIL] keystream fold=False endfold=False ff=False: OverflowError: int too big to convert -- hash_fold=False iken key_stream'in byte_len hesabi, sinirsiz (mod ile kisitlanmamis) ip_onebyte ciktisina gore yapiliyor; to_bytes() tasiyor. Hem C hem saf Python yolunda (LECATCHULIB_PURE farketmez) yeniden uretildi. Calistirici: e=Engine(); e.hash_fold=False; e.raw_encrypt(b'x'*100, b'k', 8)
+  [WARN] kucuk masksteps=1 keystream: entropi=1.000 chi2_p=0; test/deney disinda kullanmayin
+  [WARN] kucuk masksteps=2 keystream: entropi=2.000 chi2_p=0; test/deney disinda kullanmayin
+  [WARN] kucuk masksteps=4 keystream: entropi=6.328 chi2_p=0; test/deney disinda kullanmayin
+  (47.2s)
+
+## 7. Performans
+  [INFO] encrypt_full interval=1: sifrele 2,489 KB/s | coz 2,513 KB/s
+  [INFO] encrypt_full interval=8: sifrele 10,762 KB/s | coz 10,865 KB/s
+  [INFO] encrypt_full interval=64: sifrele 16,538 KB/s | coz 16,602 KB/s
+  [INFO] generate_key 32B: 295,491 islem/s
+  [INFO] kucuk mesaj encrypt_full: 81,473 islem/s
+  [INFO] encrypt_ac: 160 islem/s
+  (0.4s)
+
+==========================================================================================
+OZET: {'PASS': 82, 'INFO': 16, 'WARN': 20, 'FAIL': 3}  sure=1167s
+
+FAIL listesi:
+  - digest girdi 1 bayt: ortalama=49.93% en kotu bit z=6.79 min=41.0% max=59.8%
+  - keystream fold=True endfold=False ff=True: OverflowError: int too big to convert -- hash_fold=False iken key_stream'in byte_len hesabi, sinirsiz (mod ile kisitlanmamis) ip_onebyte ciktisina gor
+  - keystream fold=False endfold=False ff=False: OverflowError: int too big to convert -- hash_fold=False iken key_stream'in byte_len hesabi, sinirsiz (mod ile kisitlanmamis) ip_onebyte ciktisina gor
+
+WARN listesi:
+  - p ve -p farkli davranir: abs() isaret bilgisini atiyor
+  - masksteps ARX/mod karistirmayi etkiliyor: farkli cikti=2/4
+  - negatif interval reddi: sessizce kabul edildi
+  - tek tip hata mesaji [iv+la]: {'ValueError: invalid length anchor': 393, 'ValueError: MAC Authorization Failed.': 838} -> decrypt_full hata oracle'i sizdirabilir
+  - mac_length=0 reddedilmeli: sessizce kimlik dogrulamasiz calisiyor
+  - MAC sabit zamanli karsilastirma: delmac '==' kullaniyor; hmac.compare_digest onerilir (kaynak incelemesi)
+  - alan ayrimi (domain separation) yok: anahtar akisi tohumu mulbyte(key+salt), MAC ic degeri mulbyte(key+data): ayni fonksiyon, etiket yok (kaynak incelemesi)
+  - salt/interval/bayraklar MAC kapsaminda degil: degisiklik bozuk cozumle dolayli yakalaniyor (kaynak incelemesi)
+  - parola germe (KDF) yok: dusuk entropili parolalar cok hizli denenebilir; once scrypt/argon2 uygulayin
+  - tohumlu anahtar cifti germe yapmiyor: 1.06 ms/deneme; seed=parola kullanimi sozluk saldirisina acik
+  - ic durum >= 128 bit: log2(10^24)=79.7 bit; durum carpismasi ~2^40 islem. digest/KDF/MAC uzunlugu ne olursa olsun entropi bunu asamaz
+  - carpisan iki anahtar esdeger (masksteps=6): 1317 denemede bulundu; 512B digest ve keystream ayni=True
+  - MAC ic carpismasi (masksteps=6, anahtar/oracle varsayimi): 1366 denemede; 32 baytlik etiketler ayni=True: etiket uzatmak ic siniri yukseltmiyor
+  - farkli tohum ayni DH anahtari (masksteps=6): ayni=True
+  - goruntu orani [light] (ideal 0.632): 0.5191
+  - goruntu orani [max] (ideal 0.632): 0.5051
+  - anahtarsiz cozme (masksteps=6): 16 bayt bilinen metin -> tum mesaj cozuldu=True, 0.00s. Aranan yalniz key_first (anahtar uzunlugundan bagimsiz)
+  - kucuk masksteps=1 keystream: entropi=1.000 chi2_p=0; test/deney disinda kullanmayin
+  - kucuk masksteps=2 keystream: entropi=2.000 chi2_p=0; test/deney disinda kullanmayin
+  - kucuk masksteps=4 keystream: entropi=6.328 chi2_p=0; test/deney disinda kullanmayin
+
+Not: PASS guvenlik ispati degildir; bagimsiz insan kriptanalizinin yerini tutmaz.
+JSON rapor: lecatchu_v10_report.json
