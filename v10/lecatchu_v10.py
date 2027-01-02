@@ -1,4 +1,4 @@
-# LeCatchu v10 (10.0.7)
+# LeCatchu v10 (10.0.8)
 # LehnCATH5 - Most lightweight and secure engine ever made with LeCatchu
 # by aertsimon90 (github)
 # Everything was built from scratch.
