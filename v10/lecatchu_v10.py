@@ -1,4 +1,4 @@
-# LeCatchu v10 (10.0.8)
+# LeCatchu v10 (10.0.9)
 # LehnCATH5 - Most lightweight and secure engine ever made with LeCatchu
 # by aertsimon90 (github)
 # Everything was built from scratch.
@@ -12,6 +12,18 @@
 # and institutional adoption, whereas novel architectures earn evaluation on their own mechanics, telemetry,
 # and resistance to analysis. Read the system first, understand its parameters and trade-offs, and avoid
 # knee-jerk judgment before testing it on its own terms.
+
+# 10.0.9 changes (LehnCATH5 core):
+# - Replaced digit-translate S-box path with fast 64-bit SplitMix-style mixing
+# - Added mixstate + class constants (_M64, _K1/_K2/_K3)
+# - Faster light/max fold paths, memoryview-aware mulbyte
+# - Fold uses live intr.bit_length() for sh (safe under state mutation)
+# - C core (u512) mirrors pure SplitMix; ACCELERATED path has full parity
+# - Full API compatibility with previous v10 public surface
+
+# PyPI: https://pypi.org/project/LeCatchuLib/
+# Github (Main): https://github.com/aertsimon90/LeCatchu/
+# Github (Lib): https://github.com/aertsimon90/LeCatchuLib/
 
 import sys, os, secrets, math
 
@@ -106,7 +118,7 @@ class LeCustomHash:
     def _ip_onebyte_fold_light(self, h, salt=0):
         m = self.intr
         p = self.p
-        sh = self._sh
+        sh = m.bit_length() >> 1
         m64 = self._M64
         # 1. (ip_onebyte)
         s = salt + 1
@@ -124,7 +136,7 @@ class LeCustomHash:
     def _ip_onebyte_fold_max(self, h, salt=0):
         m = self.intr
         p = self.p
-        sh = self._sh
+        sh = m.bit_length() >> 1
         m64 = self._M64
         # 1. (ip_onebyte)
         s = salt + 1
