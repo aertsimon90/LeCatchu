@@ -1,4 +1,4 @@
-# LeCatchu v10 (10.0.6)
+# LeCatchu v10 (10.0.7)
 # LehnCATH5 - Most lightweight and secure engine ever made with LeCatchu
 # by aertsimon90 (github)
 # Everything was built from scratch.
@@ -13,14 +13,6 @@
 # and resistance to analysis. Read the system first, understand its parameters and trade-offs, and avoid
 # knee-jerk judgment before testing it on its own terms.
 
-# PORTING: Sym/Hash u512 (8x u64) | DH/AC u2048 (32x u64, DH_LEN=256)
-# 1. Split-width & Parity: Full parity with Python (10^masksteps); MUST use modulus-preserving u512 & u2048 (no 2^k wrap/truncation). DH_P stays u2048.
-# 2. Hash/S-Box: norm p, 0x01 chunk prefix, Z10 S-box, light/max fold.
-# 3. KS: (pt +/- ks) mod 256; interval 1 vs >1 parity.
-# 4. Wire: [salt]||raw, [iv]||raw, [0x00*n][0xFF]data, [tag]||data, [eph_pub256]||ct.
-# 5. AC: u2048 pub check + "LC10-KP|" / "LC10-ASYM-KDF|" -> u512 sym; uniform err.
-# 6. Bench (u512, C -O3 vs Py 3.14): dig 1.44M vs 13.4k ops/s (~107x); 64KB 4.03MB/s vs 36.3KB/s (~111x).
-
 import sys, os, secrets, math
 
 # Compatible with Python 3.9+ (set_int_max_str_digits is 3.11+)
@@ -31,6 +23,10 @@ except AttributeError:
 version = 10
 
 class LeCustomHash:
+    _M64 = 0xFFFFFFFFFFFFFFFF
+    _K1 = 0x9E3779B97F4A7C15
+    _K2 = 0xBF58476D1CE4E5B9
+    _K3 = 0x94D049BB133111EB
     def __init__(self, masksteps=24, p=26874162980237961996882280910979, chunkbytes=None, fold_mode="light"):
         self.change_init(masksteps, p, chunkbytes, fold_mode)
     def change_init(self, masksteps=24, p=26874162980237961996882280910979, chunkbytes=None, fold_mode="light"):
@@ -41,12 +37,14 @@ class LeCustomHash:
                 masksteps += 1
         if 1 > masksteps or masksteps > 74:
             raise ValueError("masksteps must be min 1 max 74")
+        if fold_mode not in ("light", "max"):
+            raise ValueError("fold_mode must be 'light' or 'max'")
         self.masksteps = masksteps
         self.chunkbytes = chunkbytes # None=classic v10 output
         self.intr = pow(10, masksteps) # integer steps count. (for hash security and speed) (high=security,low=fast)
         self.p = self._derive_p(p, self.intr, fold_mode, chunkbytes) # hash algo key (not a prime)
-        self.sbox = self._build_sbox()
-        self._tran = str.maketrans("0123456789", self.sbox) # fast digit substitution table
+        self._p64 = self.p & self._M64
+        self._sh = self.intr.bit_length() >> 1
         self.chunk_size = max(1, (self.intr.bit_length() - 1) // 8)
         if fold_mode == "light":
             self.ip_onebyte_fold = self._ip_onebyte_fold_light
@@ -63,20 +61,20 @@ class LeCustomHash:
         else:
             seed = abs(int(p)) or 1
         ctx = (
-            (self.masksteps * 0x9E3779B97F4A7C15)
-            ^ ((0 if chunkbytes is None else chunkbytes + 1) * 0xBF58476D1CE4E5B9)
+            (self.masksteps * self._K1)
+            ^ ((0 if chunkbytes is None else chunkbytes + 1) * self._K2)
             ^ (0xA5A5A5A5A5A5A5A5 if fold_mode == "max" else 0x5A5A5A5A5A5A5A5A)
         )
-        mask64 = (1 << 64) - 1
+        mask64 = self._M64
         state = (seed ^ ctx) & ((1 << max(64, intr.bit_length() + 64)) - 1)
         if state == 0:
             state = 0xD1B54A32D192ED03
         acc = 0
         rounds = (intr.bit_length() // 64) + 3
         for r in range(rounds):
-            x = (state + r * 0x9E3779B97F4A7C15) & mask64
-            x = ((x ^ (x >> 30)) * 0xBF58476D1CE4E5B9) & mask64
-            x = ((x ^ (x >> 27)) * 0x94D049BB133111EB) & mask64
+            x = (state + r * self._K1) & mask64
+            x = ((x ^ (x >> 30)) * self._K2) & mask64
+            x = ((x ^ (x >> 27)) * self._K3) & mask64
             x ^= x >> 31
             state = ((state << 64) ^ (x * 0x100000001B3) ^ (seed >> (r % 32))) & (
                 (1 << max(128, intr.bit_length() + 64)) - 1
@@ -91,69 +89,55 @@ class LeCustomHash:
                 if val == 0:
                     val = 1
         return val
-    def _build_sbox(self) -> str:
-        p = self.p
-        intr = self.intr
-        sh = intr.bit_length() >> 1 # use upper bits (low bits are weak under mod 10^m)
-        ip = self.ip_onebyte
-        state = (p ^ (p * 3 + 7) ^ (p * 0x9E3779B9)) % intr
-        n = 0
-        for _ in range(128): # retry until the sbox passes the quality gate
-            digits = list("0123456789")
-            for i in range(9, 0, -1):
-                n += 1
-                state = ip(state, salt=n)
-                mix = ip(i, salt=state ^ p)
-                j = ((mix ^ state) >> sh) % (i + 1)
-                digits[i], digits[j] = digits[j], digits[i]
-            if self._sbox_ok(digits):
-                break
-        return "".join(digits)
-    @staticmethod
-    def _sbox_ok(d): # no fixed points, max differential <= 3 (over Z10)
-        f = [int(c) for c in d]
-        for x in range(10):
-            if f[x] == x:
-                return False
-        for k in range(1, 10):
-            cnt = [0] * 10
-            for x in range(10):
-                cnt[(f[(x + k) % 10] - f[x]) % 10] += 1
-            if max(cnt) > 3:
-                return False
-        return True
     def ip_onebyte(self, h, salt=0): # not a hash
         h = h + 1
         salt = salt + 1
-        out = (h * (self.p + salt)) 
+        out = h * (self.p + salt)
         return (out ^ (out >> 1) ^ salt) % self.intr
     def mixstate(self, h, salt=0):
-        return (int(str(h).translate(self._tran)) ^ (salt*self.p)) % self.intr
+        m64 = self._M64
+        p64 = self._p64
+        sp = salt * p64
+        a = (h + sp + self._K1) & m64
+        a ^= a >> 30
+        a = (a * self._K2) & m64
+        a ^= a >> 27
+        return (((a * self._K3) & m64) ^ sp) % self.intr
     def _ip_onebyte_fold_light(self, h, salt=0):
         m = self.intr
         p = self.p
-        sh = m.bit_length() >> 1
+        sh = self._sh
+        m64 = self._M64
         # 1. (ip_onebyte)
         s = salt + 1
         out = (h + 1) * (p + s)
         hh = (out ^ (out >> 1) ^ s) % m
         hh ^= hh >> sh
-        # mixstate
+        # inline 64-bit xorshift-add (SplitMix-style single pass, no call overhead)
         s2 = s ^ hh
-        x = (int(str(hh).translate(self._tran)) ^ (s2 * p)) % m
+        a = (hh + (s2 & m64) + self._K1) & m64
+        a ^= a >> 30
+        a = (a * self._K2) & m64
+        a ^= a >> 27
+        x = (hh ^ ((a * self._K3) & m64)) % m
         return (x ^ (x >> sh)) % m
     def _ip_onebyte_fold_max(self, h, salt=0):
         m = self.intr
         p = self.p
-        sh = m.bit_length() >> 1
+        sh = self._sh
+        m64 = self._M64
         # 1. (ip_onebyte)
         s = salt + 1
         out = (h + 1) * (p + s)
         hh = (out ^ (out >> 1) ^ s) % m
         hh ^= hh >> sh
-        # mixstate
+        # inline 64-bit xorshift-add
         s2 = s ^ hh
-        x = (int(str(hh).translate(self._tran)) ^ (s2 * p)) % m
+        a = (hh + (s2 & m64) + self._K1) & m64
+        a ^= a >> 30
+        a = (a * self._K2) & m64
+        a ^= a >> 27
+        x = (hh ^ ((a * self._K3) & m64)) % m
         # 2. (ip_onebyte)
         s = s2 + 1
         out = (x + 1) * (p + s)
@@ -164,33 +148,37 @@ class LeCustomHash:
             raise ValueError("No inputs.")
         if not isinstance(data, (bytes, bytearray, memoryview)):
             raise TypeError(f"mulbyte expects bytes-like data, got {type(data).__name__}")
+        mv = memoryview(data)
         chunk_size = self.chunk_size
         chunks = [
-            int.from_bytes(b"\x01" + data[i:i + chunk_size], "big")
-            for i in range(0, len(data), chunk_size)
+            int.from_bytes(b"\x01" + mv[i:i + chunk_size], "big")
+            for i in range(0, len(mv), chunk_size)
         ]
-        data=chunks
         if fold:
-            c=self.ip_onebyte_fold(data[0])
-            for h in data[1:]:
-                c=(self.ip_onebyte_fold(h,salt=c)+c)
+            c = self.ip_onebyte_fold(chunks[0])
+            for h in chunks[1:]:
+                c = (self.ip_onebyte_fold(h, salt=c) + c)
         else:
-            c=self.ip_onebyte(data[0])
-            for h in data[1:]:
-                c=(self.ip_onebyte(h,salt=c)+c)
+            c = self.ip_onebyte(chunks[0])
+            for h in chunks[1:]:
+                c = (self.ip_onebyte(h, salt=c) + c)
         if endfold:
-            return self.ip_onebyte_fold(c,salt=c)
+            return self.ip_onebyte_fold(c, salt=c)
         else:
             return c
     def mulbyte_digest(self, data, fold=True, endfold=True, size=32, ff=True): # just for you (we don't use this in encryption, if you want to hash something, you can use this)
-        c=self.mulbyte(data,fold,endfold)
-        co=int(c) if ff else 0
-        out=[]
+        if size < 0:
+            raise ValueError("size must be non-negative")
+        c = self.mulbyte(data, fold, endfold)
+        co = int(c) if ff else 0
+        out = []
         for i in range(size):
-            c=self.ip_onebyte_fold(c,salt=co+i)
-            out.append(c%256)
+            c = self.ip_onebyte_fold(c, salt=co + i)
+            out.append(c % 256)
         return bytes(out)
     def mulbyte_digest_block(self, data, fold=True, endfold=True, size=32, ff=True):
+        if size < 0:
+            raise ValueError("size must be non-negative")
         c = self.mulbyte(data, fold, endfold)
         co = int(c) if ff else 0
         step_bytes = max(1, (self.intr.bit_length() - 1) // 8)
@@ -202,7 +190,6 @@ class LeCustomHash:
             out.extend((c % (1 << (take * 8))).to_bytes(take, "big"))
             i += 1
         return bytes(out)
-    
 
 class LeCatchu_Engine: # main engine. developing now...
     def __init__(self, hash_engine=None):
