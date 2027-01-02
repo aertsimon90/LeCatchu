@@ -14,7 +14,7 @@
 # knee-jerk judgment before testing it on its own terms.
 
 # PORTING: Sym/Hash u512 (8x u64) | DH/AC u2048 (32x u64, DH_LEN=256)
-# 1. Split-width: u512 wrap/trunc (no Python 10^masksteps parity); DH_P stays u2048.
+# 1. Split-width & Parity: Full parity with Python (10^masksteps); MUST use modulus-preserving u512 & u2048 (no 2^k wrap/truncation). DH_P stays u2048.
 # 2. Hash/S-Box: norm p, 0x01 chunk prefix, Z10 S-box, light/max fold.
 # 3. KS: (pt +/- ks) mod 256; interval 1 vs >1 parity.
 # 4. Wire: [salt]||raw, [iv]||raw, [0x00*n][0xFF]data, [tag]||data, [eph_pub256]||ct.
