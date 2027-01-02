@@ -1,5 +1,3 @@
-# LeCatchu v10 (10.0.9)
-# LehnCATH5 - Most lightweight and secure engine ever made with LeCatchu
 # by aertsimon90 (github)
 # Everything was built from scratch.
 # The summit isn't crowded—there is only one path worthy of it. LeCatchu.
@@ -118,7 +116,7 @@ class LeCustomHash:
     def _ip_onebyte_fold_light(self, h, salt=0):
         m = self.intr
         p = self.p
-        sh = m.bit_length() >> 1
+        sh = self._sh
         m64 = self._M64
         # 1. (ip_onebyte)
         s = salt + 1
@@ -136,7 +134,7 @@ class LeCustomHash:
     def _ip_onebyte_fold_max(self, h, salt=0):
         m = self.intr
         p = self.p
-        sh = m.bit_length() >> 1
+        sh = self._sh
         m64 = self._M64
         # 1. (ip_onebyte)
         s = salt + 1
@@ -155,7 +153,7 @@ class LeCustomHash:
         out = (x + 1) * (p + s)
         out = (out ^ (out >> 1) ^ s) % m
         return (out ^ (out >> sh)) % m
-    def mulbyte(self, data, fold=True, endfold=True):
+    def mulbyte(self, data):
         if not data:
             raise ValueError("No inputs.")
         if not isinstance(data, (bytes, bytearray, memoryview)):
@@ -166,38 +164,42 @@ class LeCustomHash:
             int.from_bytes(b"\x01" + mv[i:i + chunk_size], "big")
             for i in range(0, len(mv), chunk_size)
         ]
-        if fold:
-            c = self.ip_onebyte_fold(chunks[0])
-            for h in chunks[1:]:
-                c = (self.ip_onebyte_fold(h, salt=c) + c)
-        else:
-            c = self.ip_onebyte(chunks[0])
-            for h in chunks[1:]:
-                c = (self.ip_onebyte(h, salt=c) + c)
-        if endfold:
-            return self.ip_onebyte_fold(c, salt=c)
-        else:
-            return c
-    def mulbyte_digest(self, data, fold=True, endfold=True, size=32, ff=True): # just for you (we don't use this in encryption, if you want to hash something, you can use this)
+        c = self.ip_onebyte_fold(chunks[0])
+        for h in chunks[1:]:
+            c = (self.ip_onebyte_fold(h, salt=c) + c)
+        return self.ip_onebyte_fold(c, salt=c)
+    def mulbyte_muldest(self, data, xbase=1, firstint=None):
+        n = (self.intr.bit_length() + 7) // 8
+        first = self.mulbyte(data) if firstint is None else firstint
+        first = first.to_bytes(n, "big")
+        last = first
+        outs = [first]
+        for _ in range(xbase):
+            last = self.mulbyte(last + first + data).to_bytes(n, "big")
+            outs.append(last)
+        return outs
+    def mulbyte_digest(self, data, size=32, ff=True, xbase=1):
         if size < 0:
             raise ValueError("size must be non-negative")
-        c = self.mulbyte(data, fold, endfold)
-        co = int(c) if ff else 0
+        c=self.mulbyte(data)
+        rc = [int.from_bytes(h, "big") for h in self.mulbyte_muldest(data, xbase=xbase, firstint=c)] if ff else [0]
         out = []
         for i in range(size):
-            c = self.ip_onebyte_fold(c, salt=co + i)
+            for co in rc:
+                c = self.ip_onebyte_fold(c, salt=co + i)
             out.append(c % 256)
         return bytes(out)
-    def mulbyte_digest_block(self, data, fold=True, endfold=True, size=32, ff=True):
+    def mulbyte_digest_block(self, data, size=32, ff=True, xbase=1):
         if size < 0:
             raise ValueError("size must be non-negative")
-        c = self.mulbyte(data, fold, endfold)
-        co = int(c) if ff else 0
+        c = self.mulbyte(data)
+        rc = [int.from_bytes(h, "big") for h in self.mulbyte_muldest(data, xbase=xbase, firstint=c)] if ff else [0]
         step_bytes = max(1, (self.intr.bit_length() - 1) // 8)
         out = bytearray()
         i = 0
         while len(out) < size:
-            c = self.ip_onebyte_fold(c, salt=co + i)
+            for co in rc:
+                c = self.ip_onebyte_fold(c, salt=co + i)
             take = min(size - len(out), step_bytes)
             out.extend((c % (1 << (take * 8))).to_bytes(take, "big"))
             i += 1
@@ -207,9 +209,8 @@ class LeCatchu_Engine: # main engine. developing now...
     def __init__(self, hash_engine=None):
         self.hash_engine = LeCustomHash() if hash_engine is None else hash_engine
         self.version = 10
-        self.hash_fold = True
-        self.hash_endfold = True
         self.hash_ff = True
+        self.hash_xbase = 1
         self.DH_P = int(
             "FFFFFFFFFFFFFFFFC90FDAA22168C234C4C6628B80DC1CD1"
             "29024E088A67CC74020BBEA63B139B22514A08798E3404DD"
@@ -229,16 +230,15 @@ class LeCatchu_Engine: # main engine. developing now...
     def key_stream(self, key, interval=8): # deterministic key stream (allows feed-forwarding, collision 0)
         proc = self.hash_engine.mulbyte
         proclight = self.hash_engine.ip_onebyte_fold
-        fold = self.hash_fold
-        endfold = self.hash_endfold
+        xbase = self.hash_xbase
         byte_len = max(1, (self.hash_engine.intr.bit_length() + 7) // 8)
-        key_first = proc(key, fold, endfold)
-        key_now = key_first
-        first_bytes = key_first.to_bytes(byte_len, "big")
+        dest_list = self.hash_engine.mulbyte_muldest(key, xbase=xbase)
+        first_bytes = b"".join(dest_list) if isinstance(dest_list, (list, tuple)) else dest_list
+        key_now = proc(first_bytes)
         if interval == 1:
             while True:
                 pair_bytes = first_bytes + key_now.to_bytes(byte_len, "big")
-                key_now = proc(pair_bytes, fold, endfold)
+                key_now = proc(pair_bytes)
                 yield key_now
         else:
             step = 0
@@ -248,7 +248,7 @@ class LeCatchu_Engine: # main engine. developing now...
                 step += 1
                 if step % interval == 0:
                     pair_bytes = first_bytes + key_now.to_bytes(byte_len, "big")
-                    key_now = proc(pair_bytes, fold, endfold)
+                    key_now = proc(pair_bytes)
                     key_out = key_now
                 key_out = proclight(key_out, key_now)
     # NOTE (LeCatchu v10 / LehnCATH5 — raw_encrypt & raw_decrypt):
@@ -289,37 +289,37 @@ class LeCatchu_Engine: # main engine. developing now...
         if i == 0 or i >= total or view[i] != 0xFF:
             raise ValueError("invalid length anchor")
         return bytes(view[i + 1 :])
-    def addmac(self, data, key, length=4):
+    def addmac(self, data, key, length=4, addition=b""): # We use our own built-in verification.
+        if length < 1:
+            raise ValueError("MAC length can't be a zero.")
         inner = self.hash_engine.mulbyte_digest(
-            key + data,
-            fold=self.hash_fold,
-            endfold=self.hash_endfold,
+            key + data + addition,
             size=32,
             ff=self.hash_ff,
+            xbase=self.hash_xbase,
         )
         tag = self.hash_engine.mulbyte_digest(
             key + inner,
-            fold=self.hash_fold,
-            endfold=self.hash_endfold,
             size=length,
             ff=self.hash_ff,
+            xbase=self.hash_xbase,
         )
         return tag + data
-    def delmac(self, data, key, length=4):
+    def delmac(self, data, key, length=4, addition=b""):
+        if length < 1:
+            raise ValueError("MAC length can't be a zero.")
         org = data[length:]
         inner = self.hash_engine.mulbyte_digest(
-            key + org,
-            fold=self.hash_fold,
-            endfold=self.hash_endfold,
+            key + org + addition,
             size=32,
             ff=self.hash_ff,
+            xbase=self.hash_xbase,
         )
         required_mac = self.hash_engine.mulbyte_digest(
             key + inner,
-            fold=self.hash_fold,
-            endfold=self.hash_endfold,
             size=length,
             ff=self.hash_ff,
+            xbase=self.hash_xbase,
         )
         if data[:length] == required_mac:
             return org
@@ -336,30 +336,32 @@ class LeCatchu_Engine: # main engine. developing now...
     def generate_key(self, key, size=256): # key size is not a problem
         return self.hash_engine.mulbyte_digest(
             key,
-            fold=self.hash_fold,
-            endfold=self.hash_endfold,
             size=size,
             ff=self.hash_ff,
+            xbase=self.hash_xbase,
         )
     def encrypt_full(self, data, key, interval=8, salt=None, saltlength=12, iv=False, ivlength=16, ivinterval=8, la=False, la_maxlength=16, mac=True, mac_length=8):
         """
         Note: If you use interval=1, you obtain a symmetric stream cipher. If the interval is greater than 1, you obtain a symmetric block cipher.
         """
-        if mac:
-            data = self.addmac(data, key, mac_length)
         if la:
             data = self.addla(data, la_maxlength)
         if iv:
             data = self.addiv(data, ivlength, ivinterval)
-        return self.encrypt(data, key, interval, salt, saltlength)
+        data = self.encrypt(data, key, interval, salt, saltlength)
+        if mac:
+            mac_addition = (str(interval)+"|"+str(saltlength)+"|"+str(iv)+"|"+str(ivlength)+"|"+str(ivinterval)+"|"+str(la)+"|"+str(mac_length)).encode()
+            data = self.addmac(data, key, mac_length, addition=mac_addition)
+        return data
     def decrypt_full(self, data, key, interval=8, saltlength=12, iv=False, ivlength=16, ivinterval=8, la=False, mac=True, mac_length=8):
+        if mac:
+            mac_addition = (str(interval)+"|"+str(saltlength)+"|"+str(iv)+"|"+str(ivlength)+"|"+str(ivinterval)+"|"+str(la)+"|"+str(mac_length)).encode()
+            data = self.delmac(data, key, mac_length, addition=mac_addition)
         data = self.decrypt(data, key, interval, saltlength)
         if iv:
             data = self.deliv(data, ivlength, ivinterval)
         if la:
             data = self.della(data)
-        if mac:
-            return self.delmac(data, key, mac_length)
         return data
     
     # Asymmetric Cipher LeCatchu:
